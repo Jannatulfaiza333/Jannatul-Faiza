@@ -1,6 +1,6 @@
 /* ==========================================================================
-   Talkzy — Real-Time Conversational Web App (Pure Vanilla ES Module JS)
-   Powered by Firebase Auth & Cloud Firestore (CDN v11.4.0)
+   Talkzy — Instagram-Inspired Real-Time Conversational Web App
+   Pure Vanilla ES Module JS · Firebase Auth & Cloud Firestore (CDN v11.4.0)
    Ready for GitHub Pages with zero build step.
    ========================================================================== */
 
@@ -57,37 +57,36 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const googleProvider = new GoogleAuthProvider();
 
-// Initialize Analytics safely (ad-blockers or offline contexts won't crash the app)
 isAnalyticsSupported()
   .then((supported) => {
     if (supported) {
       try {
         getAnalytics(app);
       } catch {
-        // Ignore analytics initialization errors
+        // Ignore blocked analytics
       }
     }
   })
   .catch(() => {});
 
 /* --------------------------------------------------------------------------
-   Constants: Palette, Emojis & Reactions
+   Constants
    -------------------------------------------------------------------------- */
 const AVATAR_COLORS = [
+  "#0095f6",
+  "#d62976",
+  "#962fbf",
+  "#fa7e1e",
   "#0f766e",
   "#1d4ed8",
-  "#0369a1",
-  "#4338ca",
-  "#9d174d",
-  "#b45309",
   "#334155",
   "#15803d",
 ];
 
 const PROFILE_EMOJIS = ["", "😊", "🌸", "🦋", "🎧", "🌙", "☕", "🎨", "📚", "✨"];
-const GROUP_EMOJIS = ["💬", "🎉", "☕", "📚", "🎮", "🎵", "🌿", "🚀", "🏠", "💛"];
-const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥"];
-const STATUS_PRESETS = ["Available", "Busy", "Studying", "At work", "Away"];
+const GROUP_EMOJIS = ["💬", "🎉", "☕", "📚", "🎮", "🎵", "🌿", "🚀", "🏠", "❤️"];
+const QUICK_REACTIONS = ["❤️", "😂", "😮", "😢", "🙏", "👍", "🔥"];
+const NOTE_PRESETS = ["Available", "Drinking chai ☕", "Studying 📚", "Music on 🎧", "Busy right now", "Good night 🌙"];
 
 const EMOJI_DATA = [
   {
@@ -172,7 +171,7 @@ const state = {
   authMode: "login",
   user: null,
   myProfile: null,
-  activeTab: "chats", // chats | requests | people | groups | profile
+  activeTab: "chats", // chats | people | groups | requests | profile
   chatFilter: "all", // all | direct | group
   searchQuery: "",
   activeConvId: null,
@@ -185,25 +184,17 @@ const state = {
   replyTo: null,
   activeEmojiCat: "smileys",
   emojiSearch: "",
-  // Drafts for create group modal
   groupEmoji: "💬",
-  groupColor: "#0f766e",
+  groupColor: "#0095f6",
   groupSelectedUids: new Set(),
-  // Draft for add member modal
   addMemberSelectedUids: new Set(),
-  // Drafts for profile edit
   profileDraft: {
-    avatarColor: "#0f766e",
+    avatarColor: "#0095f6",
     avatarEmoji: "",
     photoData: "",
   },
-  // Nickname target
   nicknameTargetUid: null,
-  // Reaction popover target
-  reactionMsgId: null,
-  // Confirm callback
   confirmCallback: null,
-  // Firestore listeners
   unsubs: [],
   msgUnsub: null,
   firestoreError: "",
@@ -216,6 +207,7 @@ const $ = (id) => document.getElementById(id);
 const els = {
   bootScreen: $("boot-screen"),
   authView: $("auth-view"),
+  authSubtitle: $("auth-subtitle"),
   authAlert: $("auth-alert"),
   authForm: $("auth-form"),
   signupFields: $("signup-fields"),
@@ -227,17 +219,23 @@ const els = {
   btnGoogleSignin: $("btn-google-signin"),
   btnForgotPassword: $("btn-forgot-password"),
   authThemeToggle: $("auth-theme-toggle"),
+  authSwitchCopy: $("auth-switch-copy"),
+  authSwitchBtn: $("auth-switch-btn"),
 
   appShell: $("app-shell"),
+  railBrandBtn: $("rail-brand-btn"),
+  railAvatarSlot: $("rail-avatar-slot"),
+  railNewGroup: $("rail-new-group"),
   requestsBadge: $("requests-badge"),
   themeToggle: $("theme-toggle"),
-  railAvatarBtn: $("rail-avatar-btn"),
 
   sidebarTitle: $("sidebar-title"),
   btnNewGroupTop: $("btn-new-group-top"),
   sidebarSearchWrap: $("sidebar-search-wrap"),
   sidebarSearch: $("sidebar-search"),
-  chatFilters: $("chat-filters"),
+  notesTray: $("notes-tray"),
+  inboxSubheader: $("inbox-subheader"),
+  inboxRequestsLink: $("inbox-requests-link"),
   firestoreWarning: $("firestore-warning"),
   sidebarContent: $("sidebar-content"),
 
@@ -271,6 +269,7 @@ const els = {
   chatComposer: $("chat-composer"),
   btnEmoji: $("btn-emoji"),
   messageInput: $("message-input"),
+  btnQuickHeart: $("btn-quick-heart"),
   btnSend: $("btn-send"),
 
   infoDrawer: $("info-drawer"),
@@ -305,6 +304,12 @@ const els = {
   nicknameInput: $("nickname-input"),
   btnClearNickname: $("btn-clear-nickname"),
 
+  modalNote: $("modal-note"),
+  noteForm: $("note-form"),
+  noteInput: $("note-input"),
+  notePresets: $("note-presets"),
+  btnClearNote: $("btn-clear-note"),
+
   modalConfirm: $("modal-confirm"),
   modalConfirmTitle: $("modal-confirm-title"),
   modalConfirmMessage: $("modal-confirm-message"),
@@ -327,21 +332,20 @@ function escapeHtml(str) {
 
 function safeImageUrl(url) {
   if (!url || typeof url !== "string") return "";
-  const trimmed = url.trim();
-  if (trimmed.startsWith("data:image/") || trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
-    return trimmed;
-  }
+  const t = url.trim();
+  if (t.startsWith("data:image/") || t.startsWith("https://") || t.startsWith("http://")) return t;
   return "";
 }
 
 function getInitials(name) {
-  const parts = String(name || "?")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+  const parts = String(name || "?").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function firstName(name) {
+  return String(name || "User").trim().split(/\s+/)[0].slice(0, 12);
 }
 
 function showToast(message, isError = false) {
@@ -354,7 +358,7 @@ function showToast(message, isError = false) {
     toast.style.transform = "translateY(6px)";
     toast.style.transition = "opacity 160ms ease, transform 160ms ease";
     setTimeout(() => toast.remove(), 180);
-  }, 3000);
+  }, 2800);
 }
 
 function toMillis(ts) {
@@ -369,20 +373,20 @@ function toMillis(ts) {
 function formatTime(ts) {
   const ms = toMillis(ts);
   if (!ms) return "";
-  const d = new Date(ms);
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-function formatListTime(ts) {
+function formatCompactAgo(ts) {
   const ms = toMillis(ts);
   if (!ms) return "";
-  const d = new Date(ms);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return formatTime(ts);
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+  const diffMin = Math.floor((Date.now() - ms) / 60000);
+  if (diffMin < 1) return "now";
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d`;
+  return new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
 function formatDateDivider(ts) {
@@ -390,30 +394,29 @@ function formatDateDivider(ts) {
   if (!ms) return "";
   const d = new Date(ms);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return "Today";
+  if (d.toDateString() === now.toDateString()) return `Today ${formatTime(ts)}`;
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  if (d.toDateString() === yesterday.toDateString()) return `Yesterday ${formatTime(ts)}`;
+  return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 }
 
-function formatLastSeen(userDoc) {
+function formatActiveLabel(userDoc) {
   if (!userDoc) return "Offline";
-  if (userDoc.isOnline) return "Online";
+  if (userDoc.isOnline) return "Active now";
   const ms = toMillis(userDoc.lastSeen);
   if (!ms) return "Offline";
   const diffMin = Math.floor((Date.now() - ms) / 60000);
-  if (diffMin < 1) return "Just now";
-  if (diffMin < 60) return `Last seen ${diffMin}m ago`;
+  if (diffMin < 1) return "Active just now";
+  if (diffMin < 60) return `Active ${diffMin}m ago`;
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `Last seen ${diffHr}h ago`;
-  return `Last seen ${formatListTime(ms)}`;
+  if (diffHr < 24) return `Active ${diffHr}h ago`;
+  return `Active ${formatCompactAgo(ms)} ago`;
 }
 
 function isEmojiOnly(text) {
   const trimmed = String(text || "").trim();
   if (!trimmed || trimmed.length > 16) return false;
-  // Remove spaces and check if all remaining code points are emoji/variation/ZWJ
   const stripped = trimmed.replace(/\s+/g, "");
   try {
     const nonEmoji = stripped.replace(/\p{Extended_Pictographic}|\u200d|\ufe0f/gu, "");
@@ -431,8 +434,7 @@ function normalizeUsername(raw, fallbackEmail = "") {
     .replace(/[^a-z0-9._]/g, "")
     .slice(0, 24);
   if (cleaned) return cleaned;
-  const emailPart = String(fallbackEmail || "user").split("@")[0];
-  return emailPart.toLowerCase().replace(/[^a-z0-9._]/g, "").slice(0, 20) || "user";
+  return String(fallbackEmail || "user").split("@")[0].toLowerCase().replace(/[^a-z0-9._]/g, "").slice(0, 20) || "user";
 }
 
 function mapAuthError(err) {
@@ -444,32 +446,30 @@ function mapAuthError(err) {
   if (code === "auth/weak-password") return "Password must be at least 6 characters.";
   if (code === "auth/invalid-email") return "Please enter a valid email address.";
   if (code === "auth/operation-not-allowed") {
-    return "This sign-in method isn't enabled yet in Firebase Console → Authentication → Sign-in method.";
+    return "Enable this sign-in method in Firebase Console → Authentication → Sign-in method.";
   }
   if (code === "auth/unauthorized-domain") {
     return "Add this domain in Firebase Console → Authentication → Settings → Authorized domains.";
   }
   if (code === "auth/popup-closed-by-user") return "Sign-in window was closed.";
-  if (code === "auth/popup-blocked") return "Popup was blocked by your browser. Please allow popups and try again.";
+  if (code === "auth/popup-blocked") return "Popup blocked. Please allow popups and try again.";
   return err?.message || "Something went wrong. Please try again.";
 }
 
 function mapFirestoreError(err) {
   const code = err?.code || "";
   if (code === "permission-denied") {
-    return "Firestore rules denied access. Paste the included firestore.rules into Firebase Console → Firestore Database → Rules.";
+    return "Firestore rules denied access. Paste firestore.rules into Firebase Console → Firestore Database → Rules.";
   }
   if (code === "failed-precondition" || code === "not-found") {
     return "Create your Firestore database in Firebase Console → Build → Firestore Database.";
   }
-  if (code === "unavailable") {
-    return "Cannot reach Firestore right now. Check your connection.";
-  }
+  if (code === "unavailable") return "Cannot reach Firestore right now. Check your connection.";
   return err?.message || "Database error occurred.";
 }
 
 /* --------------------------------------------------------------------------
-   User / Friend / Block / Nickname Lookups
+   State Lookups
    -------------------------------------------------------------------------- */
 function getNickname(uid) {
   return state.myProfile?.nicknames?.[uid] || "";
@@ -479,17 +479,14 @@ function getRealName(uid) {
   if (state.user && uid === state.user.uid) {
     return state.myProfile?.displayName || state.user.displayName || "You";
   }
-  const u = state.usersMap.get(uid);
-  return u?.displayName || "Unknown user";
+  return state.usersMap.get(uid)?.displayName || "Talkzy user";
 }
 
 function getDisplayName(uid) {
   if (state.user && uid === state.user.uid) {
     return state.myProfile?.displayName || state.user.displayName || "You";
   }
-  const nick = getNickname(uid);
-  if (nick) return nick;
-  return getRealName(uid);
+  return getNickname(uid) || getRealName(uid);
 }
 
 function getMyBlockedList() {
@@ -502,9 +499,7 @@ function isBlockedByMe(uid) {
 
 function hasBlockedMe(uid) {
   const u = state.usersMap.get(uid);
-  if (Array.isArray(u?.blockedUsers) && state.user && u.blockedUsers.includes(state.user.uid)) {
-    return true;
-  }
+  if (Array.isArray(u?.blockedUsers) && state.user && u.blockedUsers.includes(state.user.uid)) return true;
   const dmId = state.user ? directConvId(state.user.uid, uid) : "";
   const conv = state.conversations.find((c) => c.id === dmId);
   return Array.isArray(conv?.blockedBy) && conv.blockedBy.includes(uid);
@@ -521,30 +516,16 @@ function getOtherUid(conv) {
 
 function getFriendUids() {
   const set = new Set();
-  if (!state.user) return set;
-  for (const r of state.requestsIn) {
-    if (r.status === "accepted") set.add(r.fromUid);
-  }
-  for (const r of state.requestsOut) {
-    if (r.status === "accepted") set.add(r.toUid);
-  }
+  for (const r of state.requestsIn) if (r.status === "accepted") set.add(r.fromUid);
+  for (const r of state.requestsOut) if (r.status === "accepted") set.add(r.toUid);
   return set;
 }
 
 function getRequestRelation(otherUid) {
-  // returns: { status: 'friend'|'incoming'|'outgoing'|'none', request: doc|null }
-  for (const r of state.requestsIn) {
-    if (r.fromUid === otherUid && r.status === "accepted") return { status: "friend", request: r };
-  }
-  for (const r of state.requestsOut) {
-    if (r.toUid === otherUid && r.status === "accepted") return { status: "friend", request: r };
-  }
-  for (const r of state.requestsIn) {
-    if (r.fromUid === otherUid && r.status === "pending") return { status: "incoming", request: r };
-  }
-  for (const r of state.requestsOut) {
-    if (r.toUid === otherUid && r.status === "pending") return { status: "outgoing", request: r };
-  }
+  for (const r of state.requestsIn) if (r.fromUid === otherUid && r.status === "accepted") return { status: "friend", request: r };
+  for (const r of state.requestsOut) if (r.toUid === otherUid && r.status === "accepted") return { status: "friend", request: r };
+  for (const r of state.requestsIn) if (r.fromUid === otherUid && r.status === "pending") return { status: "incoming", request: r };
+  for (const r of state.requestsOut) if (r.toUid === otherUid && r.status === "pending") return { status: "outgoing", request: r };
   return { status: "none", request: null };
 }
 
@@ -552,51 +533,55 @@ function getActiveConv() {
   return state.conversations.find((c) => c.id === state.activeConvId) || null;
 }
 
-function avatarHtml({ photoData, emoji, color, name, size = "md", showPresence = false, isOnline = false }) {
-  const bg = color || "#0f766e";
+function avatarHtml({ photoData, emoji, color, name, size = "md", ring = false, showPresence = false, isOnline = false, idAttr = "" }) {
+  const bg = color || "#0095f6";
   const safePhoto = safeImageUrl(photoData);
-  let inner;
-  if (safePhoto) {
-    inner = `<img src="${escapeHtml(safePhoto)}" alt="${escapeHtml(name || "Avatar")}" referrerpolicy="no-referrer" />`;
-  } else if (emoji) {
-    inner = `<span class="avatar-emoji" aria-hidden="true">${escapeHtml(emoji)}</span>`;
-  } else {
-    inner = escapeHtml(getInitials(name));
+  const inner = safePhoto
+    ? `<img src="${escapeHtml(safePhoto)}" alt="${escapeHtml(name || "Avatar")}" referrerpolicy="no-referrer" />`
+    : emoji
+      ? `<span class="avatar-emoji" aria-hidden="true">${escapeHtml(emoji)}</span>`
+      : escapeHtml(getInitials(name));
+
+  const idPart = idAttr ? ` id="${escapeHtml(idAttr)}"` : "";
+  if (ring || showPresence) {
+    return `<span${idPart} class="avatar-wrap${ring ? " has-ring" : ""}"><span class="avatar avatar-${size}" style="background:${escapeHtml(bg)}">${inner}</span>${
+      showPresence && isOnline ? `<span class="presence-dot" title="Active now"></span>` : ""
+    }</span>`;
   }
-  const avatar = `<span class="avatar avatar-${size}" style="background:${escapeHtml(bg)}">${inner}</span>`;
-  if (showPresence) {
-    return `<span class="avatar-wrap">${avatar}${isOnline ? `<span class="presence-dot" title="Online"></span>` : ""}</span>`;
-  }
-  return avatar;
+  return `<span${idPart} class="avatar avatar-${size}" style="background:${escapeHtml(bg)}">${inner}</span>`;
 }
 
-function userAvatarHtml(uid, size = "md", showPresence = false) {
-  const u = state.user && uid === state.user.uid ? state.myProfile : state.usersMap.get(uid);
-  const name = getRealName(uid);
+function userAvatarHtml(uid, size = "md", { ring = false, showPresence = false, idAttr = "" } = {}) {
+  const isMe = state.user && uid === state.user.uid;
+  const u = isMe ? state.myProfile : state.usersMap.get(uid);
+  const online = Boolean(u?.isOnline) && (isMe || !isBlockedByMe(uid));
   return avatarHtml({
     photoData: u?.photoData || u?.photoURL || "",
     emoji: u?.avatarEmoji || "",
-    color: u?.avatarColor || "#0f766e",
-    name,
+    color: u?.avatarColor || "#0095f6",
+    name: getRealName(uid),
     size,
+    ring: ring && online,
     showPresence,
-    isOnline: Boolean(u?.isOnline) && !(uid !== state.user?.uid && isBlockedByMe(uid)),
+    isOnline: online,
+    idAttr,
   });
 }
 
-function convAvatarHtml(conv, size = "md", showPresence = false) {
+function convAvatarHtml(conv, size = "md", { ring = false, showPresence = false, idAttr = "" } = {}) {
   if (conv.type === "group") {
     return avatarHtml({
       photoData: conv.photoData || "",
       emoji: conv.avatarEmoji || "💬",
-      color: conv.avatarColor || "#0f766e",
+      color: conv.avatarColor || "#0095f6",
       name: conv.name || "Group",
       size,
+      ring: false,
       showPresence: false,
+      idAttr,
     });
   }
-  const otherUid = getOtherUid(conv);
-  return userAvatarHtml(otherUid, size, showPresence);
+  return userAvatarHtml(getOtherUid(conv), size, { ring, showPresence, idAttr });
 }
 
 function getConvTitle(conv) {
@@ -629,15 +614,16 @@ applyTheme(savedTheme);
    -------------------------------------------------------------------------- */
 function setAuthMode(mode) {
   state.authMode = mode;
-  document.querySelectorAll("[data-auth-mode]").forEach((btn) => {
-    const active = btn.dataset.authMode === mode;
-    btn.classList.toggle("active", active);
-    btn.setAttribute("aria-selected", String(active));
-  });
-  els.signupFields.classList.toggle("hidden", mode !== "signup");
-  els.authSubmitBtn.textContent = mode === "signup" ? "Create account" : "Sign in";
-  els.btnForgotPassword.classList.toggle("hidden", mode === "signup");
-  els.authPassword.setAttribute("autocomplete", mode === "signup" ? "new-password" : "current-password");
+  const isSignup = mode === "signup";
+  els.signupFields.classList.toggle("hidden", !isSignup);
+  els.authSubmitBtn.textContent = isSignup ? "Sign up" : "Log in";
+  els.authSubtitle.textContent = isSignup
+    ? "Sign up to message friends, share notes, and build groups."
+    : "Sign in to chat with your friends and groups.";
+  els.authSwitchCopy.textContent = isSignup ? "Have an account?" : "Don't have an account?";
+  els.authSwitchBtn.textContent = isSignup ? "Log in" : "Sign up";
+  els.btnForgotPassword.classList.toggle("hidden", isSignup);
+  els.authPassword.setAttribute("autocomplete", isSignup ? "new-password" : "current-password");
   hideAuthAlert();
 }
 
@@ -655,7 +641,9 @@ async function ensureUserProfile(firebaseUser, extra = {}) {
   const ref = doc(db, "users", firebaseUser.uid);
   const snap = await getDoc(ref);
   if (!snap.exists()) {
-    const displayName = (extra.displayName || firebaseUser.displayName || firebaseUser.email?.split("@")[0] || "User").trim().slice(0, 40);
+    const displayName = (extra.displayName || firebaseUser.displayName || firebaseUser.email?.split("@")[0] || "User")
+      .trim()
+      .slice(0, 40);
     const username = normalizeUsername(extra.username, firebaseUser.email);
     const randomColor = AVATAR_COLORS[firebaseUser.uid.charCodeAt(0) % AVATAR_COLORS.length];
     const data = {
@@ -678,10 +666,7 @@ async function ensureUserProfile(firebaseUser, extra = {}) {
     await setDoc(ref, data);
     return data;
   } else {
-    await updateDoc(ref, {
-      isOnline: true,
-      lastSeen: serverTimestamp(),
-    }).catch(() => {});
+    await updateDoc(ref, { isOnline: true, lastSeen: serverTimestamp() }).catch(() => {});
     return snap.data();
   }
 }
@@ -697,15 +682,15 @@ async function handleAuthSubmit(e) {
   }
 
   els.authSubmitBtn.disabled = true;
-  const origLabel = els.authSubmitBtn.textContent;
-  els.authSubmitBtn.textContent = state.authMode === "signup" ? "Creating..." : "Signing in...";
+  const orig = els.authSubmitBtn.textContent;
+  els.authSubmitBtn.textContent = state.authMode === "signup" ? "Signing up..." : "Logging in...";
 
   try {
     if (state.authMode === "signup") {
       const displayName = els.authName.value.trim();
       const username = els.authUsername.value.trim();
       if (!displayName) {
-        showAuthAlert("Please enter your name.");
+        showAuthAlert("Please enter your full name.");
         return;
       }
       const cred = await createUserWithEmailAndPassword(auth, email, password);
@@ -720,7 +705,7 @@ async function handleAuthSubmit(e) {
     showAuthAlert(mapAuthError(err));
   } finally {
     els.authSubmitBtn.disabled = false;
-    els.authSubmitBtn.textContent = origLabel;
+    els.authSubmitBtn.textContent = orig;
   }
 }
 
@@ -741,13 +726,13 @@ async function handleForgotPassword() {
   hideAuthAlert();
   const email = els.authEmail.value.trim();
   if (!email) {
-    showAuthAlert("Enter your email address above, then click Forgot password.");
+    showAuthAlert("Enter your email address above, then tap Forgot password.");
     els.authEmail.focus();
     return;
   }
   try {
     await sendPasswordResetEmail(auth, email);
-    showToast("Password reset email sent. Check your inbox.");
+    showToast("Password reset link sent to your email.");
   } catch (err) {
     showAuthAlert(mapAuthError(err));
   }
@@ -769,19 +754,15 @@ async function handleSignOut() {
 }
 
 /* --------------------------------------------------------------------------
-   Firestore Listeners & Sync
+   Firestore Listeners
    -------------------------------------------------------------------------- */
 function cleanupListeners() {
   state.unsubs.forEach((u) => {
-    try {
-      u();
-    } catch {}
+    try { u(); } catch {}
   });
   state.unsubs = [];
   if (state.msgUnsub) {
-    try {
-      state.msgUnsub();
-    } catch {}
+    try { state.msgUnsub(); } catch {}
     state.msgUnsub = null;
   }
   state.usersMap.clear();
@@ -812,7 +793,6 @@ function updateFirestoreWarning() {
 function startListeners(uid) {
   cleanupListeners();
 
-  // 1. Current User Profile
   state.unsubs.push(
     onSnapshot(
       doc(db, "users", uid),
@@ -821,6 +801,8 @@ function startListeners(uid) {
           state.myProfile = snap.data();
           state.usersMap.set(uid, state.myProfile);
           renderRailAvatar();
+          renderSidebarHeaderTitle();
+          renderNotesTray();
           renderSidebar();
           renderChatHeader();
           renderMessages();
@@ -831,16 +813,14 @@ function startListeners(uid) {
     )
   );
 
-  // 2. Users Directory (bounded to 100)
   state.unsubs.push(
     onSnapshot(
       query(collection(db, "users"), limit(100)),
       (snap) => {
         state.firestoreError = "";
         updateFirestoreWarning();
-        snap.docs.forEach((d) => {
-          state.usersMap.set(d.id, d.data());
-        });
+        snap.docs.forEach((d) => state.usersMap.set(d.id, d.data()));
+        renderNotesTray();
         renderSidebar();
         renderChatHeader();
         if (state.drawerOpen) renderDrawer();
@@ -849,13 +829,13 @@ function startListeners(uid) {
     )
   );
 
-  // 3. Incoming Friend Requests
   state.unsubs.push(
     onSnapshot(
       query(collection(db, "friendRequests"), where("toUid", "==", uid), limit(50)),
       (snap) => {
         state.requestsIn = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         updateRequestsBadge();
+        renderNotesTray();
         if (state.activeTab === "requests" || state.activeTab === "people") renderSidebar();
         if (state.drawerOpen) renderDrawer();
       },
@@ -863,12 +843,12 @@ function startListeners(uid) {
     )
   );
 
-  // 4. Outgoing Friend Requests
   state.unsubs.push(
     onSnapshot(
       query(collection(db, "friendRequests"), where("fromUid", "==", uid), limit(50)),
       (snap) => {
         state.requestsOut = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        renderNotesTray();
         if (state.activeTab === "requests" || state.activeTab === "people") renderSidebar();
         if (state.drawerOpen) renderDrawer();
       },
@@ -876,7 +856,6 @@ function startListeners(uid) {
     )
   );
 
-  // 5. Conversations where I participate
   state.unsubs.push(
     onSnapshot(
       query(collection(db, "conversations"), where("participants", "array-contains", uid), limit(80)),
@@ -885,7 +864,6 @@ function startListeners(uid) {
           .map((d) => ({ id: d.id, ...d.data() }))
           .sort((a, b) => toMillis(b.lastMessageAt || b.createdAt) - toMillis(a.lastMessageAt || a.createdAt));
 
-        // If active conversation was removed/left, clear it
         if (state.activeConvId && !state.conversations.some((c) => c.id === state.activeConvId)) {
           closeActiveChat();
         }
@@ -917,7 +895,7 @@ function subscribeMessages(convId) {
     q,
     (snap) => {
       const wasNearBottom =
-        els.messagesScroll.scrollHeight - els.messagesScroll.scrollTop - els.messagesScroll.clientHeight < 120;
+        els.messagesScroll.scrollHeight - els.messagesScroll.scrollTop - els.messagesScroll.clientHeight < 140;
       const isInitial = state.messages.length === 0;
       state.messages = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       renderMessages();
@@ -926,7 +904,6 @@ function subscribeMessages(convId) {
           els.messagesScroll.scrollTop = els.messagesScroll.scrollHeight;
         });
       }
-      // Reset unread count for me while viewing this conversation
       clearUnreadCount(convId);
     },
     (err) => setFirestoreError(err)
@@ -943,21 +920,47 @@ function clearUnreadCount(convId) {
 }
 
 /* --------------------------------------------------------------------------
-   Navigation & UI Shell Rendering
+   Navigation & Inbox Chrome
    -------------------------------------------------------------------------- */
 function updateRequestsBadge() {
   const count = state.requestsIn.filter((r) => r.status === "pending").length;
   if (count > 0) {
     els.requestsBadge.textContent = String(count);
     els.requestsBadge.classList.remove("hidden");
+    els.inboxRequestsLink.textContent = `Requests (${count})`;
+    els.inboxRequestsLink.classList.add("has-pending");
   } else {
     els.requestsBadge.classList.add("hidden");
+    els.inboxRequestsLink.textContent = "Requests";
+    els.inboxRequestsLink.classList.remove("has-pending");
   }
 }
 
 function renderRailAvatar() {
   if (!state.user) return;
-  els.railAvatarBtn.innerHTML = userAvatarHtml(state.user.uid, "sm", false);
+  els.railAvatarSlot.innerHTML = userAvatarHtml(state.user.uid, "xs");
+}
+
+function renderSidebarHeaderTitle() {
+  if (state.activeTab === "chats") {
+    const handle = state.myProfile?.username;
+    if (handle) {
+      els.sidebarTitle.textContent = handle;
+      els.sidebarTitle.classList.remove("is-wordmark");
+    } else {
+      els.sidebarTitle.textContent = "Talkzy";
+      els.sidebarTitle.classList.add("is-wordmark");
+    }
+    return;
+  }
+  els.sidebarTitle.classList.remove("is-wordmark");
+  const titles = {
+    people: "Search",
+    groups: "Groups",
+    requests: "Requests",
+    profile: state.myProfile?.username || "Profile",
+  };
+  els.sidebarTitle.textContent = titles[state.activeTab] || "Talkzy";
 }
 
 function setActiveTab(tab) {
@@ -968,48 +971,75 @@ function setActiveTab(tab) {
     el.classList.toggle("active", el.dataset.tab === tab);
   });
 
-  const titles = {
-    chats: "Chats",
-    requests: "Requests",
-    people: "People",
-    groups: "Groups",
-    profile: "Profile",
-  };
-  els.sidebarTitle.textContent = titles[tab] || "Talkzy";
-
+  renderSidebarHeaderTitle();
   const showSearch = tab !== "profile" && tab !== "requests";
   els.sidebarSearchWrap.classList.toggle("hidden", !showSearch);
-  if (tab === "people") els.sidebarSearch.placeholder = "Search name, @username or email...";
-  else if (tab === "groups") els.sidebarSearch.placeholder = "Search groups...";
-  else els.sidebarSearch.placeholder = "Search conversations...";
-
-  els.chatFilters.classList.toggle("hidden", tab !== "chats");
+  els.sidebarSearch.placeholder = tab === "people" ? "Search name, @username..." : "Search";
+  els.notesTray.classList.toggle("hidden", tab !== "chats");
+  els.inboxSubheader.classList.toggle("hidden", tab !== "chats");
   els.btnNewGroupTop.classList.toggle("hidden", tab === "profile" || tab === "requests");
 
-  // Ensure mobile shows sidebar when switching tabs
   els.appShell.classList.remove("mobile-chat-open");
-
+  if (tab === "chats") renderNotesTray();
   renderSidebar();
+}
+
+/* Instagram-style Notes / Active Friends Tray */
+function renderNotesTray() {
+  if (!state.user || state.activeTab !== "chats") return;
+  const myNote = state.myProfile?.statusText || "";
+  const friendUids = getFriendUids();
+
+  // Prioritize friends, then online/other unblocked people
+  const people = Array.from(state.usersMap.values())
+    .filter((u) => u.uid && u.uid !== state.user.uid && !isBlockedByMe(u.uid))
+    .sort((a, b) => {
+      const af = friendUids.has(a.uid) ? 0 : 1;
+      const bf = friendUids.has(b.uid) ? 0 : 1;
+      if (af !== bf) return af - bf;
+      return (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0);
+    })
+    .slice(0, 12);
+
+  let html = `
+    <button type="button" class="note-item is-me" id="btn-my-note" title="Share a note">
+      <span class="note-bubble${myNote ? "" : " empty"}">${escapeHtml(myNote || "Note...")}</span>
+      ${userAvatarHtml(state.user.uid, "lg", { ring: false })}
+      <span class="note-name">Your note</span>
+    </button>
+  `;
+
+  html += people
+    .map((u) => {
+      const note = u.statusText || "";
+      const label = firstName(getDisplayName(u.uid));
+      return `
+        <button type="button" class="note-item" data-dm-uid="${escapeHtml(u.uid)}" title="Message ${escapeHtml(getDisplayName(u.uid))}">
+          ${note ? `<span class="note-bubble">${escapeHtml(note)}</span>` : ""}
+          ${userAvatarHtml(u.uid, "lg", { ring: true, showPresence: true })}
+          <span class="note-name">${escapeHtml(label)}</span>
+        </button>
+      `;
+    })
+    .join("");
+
+  els.notesTray.innerHTML = html;
+
+  const myNoteBtn = $("btn-my-note");
+  if (myNoteBtn) myNoteBtn.addEventListener("click", openNoteModal);
+  els.notesTray.querySelectorAll("[data-dm-uid]").forEach((btn) => {
+    btn.addEventListener("click", () => startDirectChat(btn.dataset.dmUid));
+  });
 }
 
 function renderSidebar() {
   if (!state.user) return;
   switch (state.activeTab) {
-    case "chats":
-      renderChatsList();
-      break;
-    case "groups":
-      renderGroupsList();
-      break;
-    case "requests":
-      renderRequestsList();
-      break;
-    case "people":
-      renderPeopleList();
-      break;
-    case "profile":
-      renderProfileEditor();
-      break;
+    case "chats": renderChatsList(); break;
+    case "groups": renderGroupsList(); break;
+    case "requests": renderRequestsList(); break;
+    case "people": renderPeopleList(); break;
+    case "profile": renderProfileEditor(); break;
   }
 }
 
@@ -1022,19 +1052,14 @@ function renderChatsList() {
     const title = getConvTitle(conv).toLowerCase();
     const otherUid = getOtherUid(conv);
     const realName = otherUid ? getRealName(otherUid).toLowerCase() : "";
-    const last = (conv.lastMessage || "").toLowerCase();
-    return title.includes(q) || realName.includes(q) || last.includes(q);
+    return title.includes(q) || realName.includes(q) || (conv.lastMessage || "").toLowerCase().includes(q);
   });
 
   if (list.length === 0) {
     els.sidebarContent.innerHTML = `
       <div class="sidebar-empty">
-        <p>${q ? "No conversations match your search." : "No chats yet. Find people to start talking or create a group."}</p>
-        ${
-          q
-            ? ""
-            : `<button type="button" class="btn btn-primary btn-sm" data-goto="people">Find people</button>`
-        }
+        <p>${q ? "No messages found." : "No chats yet. Find friends to start messaging or create a group."}</p>
+        ${q ? "" : `<button type="button" class="btn btn-primary btn-sm" data-goto="people">Find friends</button>`}
       </div>
     `;
     bindSidebarEmptyActions();
@@ -1045,23 +1070,32 @@ function renderChatsList() {
     .map((conv) => {
       const title = getConvTitle(conv);
       const active = conv.id === state.activeConvId;
-      const unread = conv.unreadCounts?.[state.user.uid] || 0;
-      const preview = conv.lastMessage || (conv.type === "group" ? "Group created" : "Start a conversation");
+      const unread = (conv.unreadCounts?.[state.user.uid] || 0) > 0 && !active;
       const otherUid = getOtherUid(conv);
       const blocked = otherUid && isBlockedByMe(otherUid);
+      const isMeLast = conv.lastMessageSender === state.user.uid;
+      const rawPreview = blocked
+        ? "Blocked"
+        : conv.lastMessage
+          ? `${isMeLast ? "You: " : ""}${conv.lastMessage}`
+          : conv.type === "group"
+            ? "Group created"
+            : "Say hello!";
+      const ago = formatCompactAgo(conv.lastMessageAt || conv.createdAt);
+
       return `
-        <button type="button" class="list-row${active ? " active" : ""}" data-open-conv="${escapeHtml(conv.id)}">
-          ${convAvatarHtml(conv, "md", conv.type === "direct")}
+        <button type="button" class="list-row${active ? " active" : ""}${unread ? " unread" : ""}" data-open-conv="${escapeHtml(conv.id)}">
+          ${convAvatarHtml(conv, "lg", { ring: conv.type === "direct", showPresence: conv.type === "direct" })}
           <span class="row-main">
             <span class="row-top">
               <span class="row-title">${escapeHtml(title)}</span>
-              <span class="row-time">${escapeHtml(formatListTime(conv.lastMessageAt || conv.createdAt))}</span>
             </span>
             <span class="row-bottom">
-              <span class="row-preview">${blocked ? "Blocked" : escapeHtml(preview)}</span>
-              ${unread > 0 && !active ? `<span class="unread-dot">${unread > 99 ? "99+" : unread}</span>` : ""}
+              <span class="row-preview">${escapeHtml(rawPreview)}</span>
+              ${ago ? `<span class="row-time">· ${escapeHtml(ago)}</span>` : ""}
             </span>
           </span>
+          ${unread ? `<span class="unread-dot-blue" aria-label="Unread"></span>` : ""}
         </button>
       `;
     })
@@ -1083,8 +1117,8 @@ function renderGroupsList() {
   if (list.length === 0) {
     els.sidebarContent.innerHTML = `
       <div class="sidebar-empty">
-        <p>${q ? "No groups match your search." : "Create a group to chat with several friends in one place."}</p>
-        <button type="button" class="btn btn-primary btn-sm" id="inline-create-group">Create group</button>
+        <p>${q ? "No groups match your search." : "Create a group chat to talk with friends together."}</p>
+        <button type="button" class="btn btn-primary btn-sm" id="inline-create-group">New group</button>
       </div>
     `;
     const btn = $("inline-create-group");
@@ -1098,15 +1132,10 @@ function renderGroupsList() {
       const active = conv.id === state.activeConvId;
       return `
         <button type="button" class="list-row${active ? " active" : ""}" data-open-conv="${escapeHtml(conv.id)}">
-          ${convAvatarHtml(conv, "md", false)}
+          ${convAvatarHtml(conv, "lg")}
           <span class="row-main">
-            <span class="row-top">
-              <span class="row-title">${escapeHtml(conv.name || "Group")}</span>
-              <span class="row-time">${escapeHtml(formatListTime(conv.lastMessageAt || conv.createdAt))}</span>
-            </span>
-            <span class="row-bottom">
-              <span class="row-preview">${count} member${count === 1 ? "" : "s"}${conv.description ? ` · ${escapeHtml(conv.description)}` : ""}</span>
-            </span>
+            <span class="row-title" style="display:block">${escapeHtml(conv.name || "Group")}</span>
+            <span class="row-meta">${count} member${count === 1 ? "" : "s"}${conv.description ? ` · ${escapeHtml(conv.description)}` : ""}</span>
           </span>
         </button>
       `;
@@ -1126,7 +1155,7 @@ function renderRequestsList() {
     els.sidebarContent.innerHTML = `
       <div class="sidebar-empty">
         <p>No pending friend requests right now.</p>
-        <button type="button" class="btn btn-primary btn-sm" data-goto="people">Find people</button>
+        <button type="button" class="btn btn-primary btn-sm" data-goto="people">Discover people</button>
       </div>
     `;
     bindSidebarEmptyActions();
@@ -1135,22 +1164,22 @@ function renderRequestsList() {
 
   let html = "";
   if (incoming.length > 0) {
-    html += `<div class="section-label">Incoming · ${incoming.length}</div>`;
+    html += `<div class="section-label">Friend requests · ${incoming.length}</div>`;
     html += incoming
       .map((r) => {
         const u = state.usersMap.get(r.fromUid);
         const name = u?.displayName || r.fromName || "Someone";
-        const sub = u?.username ? `@${u.username}` : "Sent you a friend request";
+        const sub = u?.username ? `@${u.username}` : "wants to connect";
         return `
           <div class="list-row-static">
-            ${userAvatarHtml(r.fromUid, "md", false)}
+            ${userAvatarHtml(r.fromUid, "md", { ring: true })}
             <div class="row-main">
               <div class="row-title">${escapeHtml(name)}</div>
               <div class="row-meta">${escapeHtml(sub)}</div>
-              <div class="row-actions">
-                <button type="button" class="btn btn-primary btn-sm" data-accept-req="${escapeHtml(r.id)}" data-from-uid="${escapeHtml(r.fromUid)}">Accept</button>
-                <button type="button" class="btn btn-outline btn-sm" data-decline-req="${escapeHtml(r.id)}">Decline</button>
-              </div>
+            </div>
+            <div class="row-actions-inline">
+              <button type="button" class="btn btn-primary btn-sm" data-accept-req="${escapeHtml(r.id)}" data-from-uid="${escapeHtml(r.fromUid)}">Confirm</button>
+              <button type="button" class="btn btn-subtle btn-sm" data-decline-req="${escapeHtml(r.id)}">Delete</button>
             </div>
           </div>
         `;
@@ -1166,14 +1195,12 @@ function renderRequestsList() {
         const name = u?.displayName || r.toName || "User";
         return `
           <div class="list-row-static">
-            ${userAvatarHtml(r.toUid, "md", false)}
+            ${userAvatarHtml(r.toUid, "md")}
             <div class="row-main">
               <div class="row-title">${escapeHtml(name)}</div>
-              <div class="row-meta">Waiting for reply</div>
-              <div class="row-actions">
-                <button type="button" class="btn btn-outline btn-sm" data-cancel-req="${escapeHtml(r.id)}">Cancel</button>
-              </div>
+              <div class="row-meta">Requested</div>
             </div>
+            <button type="button" class="btn btn-subtle btn-sm" data-cancel-req="${escapeHtml(r.id)}">Cancel</button>
           </div>
         `;
       })
@@ -1212,7 +1239,7 @@ function renderPeopleList() {
   if (allOthers.length === 0) {
     els.sidebarContent.innerHTML = `
       <div class="sidebar-empty">
-        <p>${q ? "No users found matching your search." : "No other users have joined yet. Share your link to invite friends."}</p>
+        <p>${q ? "No accounts found." : "No other users yet. Share your link to invite friends to Talkzy."}</p>
       </div>
     `;
     return;
@@ -1226,43 +1253,37 @@ function renderPeopleList() {
     const nick = getNickname(u.uid);
     const display = nick || u.displayName || "User";
     const subParts = [];
-    if (nick) subParts.push(u.displayName || "");
     if (u.username) subParts.push(`@${u.username}`);
-    if (u.statusText) subParts.push(u.statusText);
+    if (nick && u.displayName) subParts.push(u.displayName);
+    else if (u.statusText) subParts.push(u.statusText);
     const rel = getRequestRelation(u.uid);
     const blocked = isBlockedByMe(u.uid);
 
     let actions = "";
     if (blocked) {
-      actions = `<button type="button" class="btn btn-outline btn-sm" data-unblock-uid="${escapeHtml(u.uid)}">Unblock</button>`;
+      actions = `<button type="button" class="btn btn-subtle btn-sm" data-unblock-uid="${escapeHtml(u.uid)}">Unblock</button>`;
     } else if (rel.status === "friend") {
       actions = `
         <button type="button" class="btn btn-primary btn-sm" data-dm-uid="${escapeHtml(u.uid)}">Message</button>
-        <button type="button" class="btn btn-outline btn-sm" data-nick-uid="${escapeHtml(u.uid)}">Nickname</button>
+        <button type="button" class="btn btn-subtle btn-sm" data-nick-uid="${escapeHtml(u.uid)}">Nickname</button>
       `;
     } else if (rel.status === "incoming") {
       actions = `
-        <button type="button" class="btn btn-primary btn-sm" data-accept-req="${escapeHtml(rel.request.id)}" data-from-uid="${escapeHtml(u.uid)}">Accept</button>
-        <button type="button" class="btn btn-outline btn-sm" data-decline-req="${escapeHtml(rel.request.id)}">Decline</button>
+        <button type="button" class="btn btn-primary btn-sm" data-accept-req="${escapeHtml(rel.request.id)}" data-from-uid="${escapeHtml(u.uid)}">Confirm</button>
+        <button type="button" class="btn btn-subtle btn-sm" data-decline-req="${escapeHtml(rel.request.id)}">Delete</button>
       `;
     } else if (rel.status === "outgoing") {
-      actions = `
-        <button type="button" class="btn btn-outline btn-sm" data-cancel-req="${escapeHtml(rel.request.id)}">Cancel request</button>
-        <button type="button" class="btn btn-subtle btn-sm" data-dm-uid="${escapeHtml(u.uid)}">Message</button>
-      `;
+      actions = `<button type="button" class="btn btn-subtle btn-sm" data-cancel-req="${escapeHtml(rel.request.id)}">Requested</button>`;
     } else {
-      actions = `
-        <button type="button" class="btn btn-primary btn-sm" data-add-friend="${escapeHtml(u.uid)}">Add friend</button>
-        <button type="button" class="btn btn-outline btn-sm" data-dm-uid="${escapeHtml(u.uid)}">Message</button>
-      `;
+      actions = `<button type="button" class="btn btn-primary btn-sm" data-add-friend="${escapeHtml(u.uid)}">Add friend</button>`;
     }
 
     return `
       <div class="list-row-static">
-        ${userAvatarHtml(u.uid, "md", true)}
+        ${userAvatarHtml(u.uid, "md", { ring: true, showPresence: true })}
         <div class="row-main">
           <div class="row-title">${escapeHtml(display)}</div>
-          <div class="row-meta">${escapeHtml(subParts.filter(Boolean).join(" · ") || "Member")}</div>
+          <div class="row-meta">${escapeHtml(subParts.join(" · ") || "Talkzy member")}</div>
           <div class="row-actions">${actions}</div>
         </div>
       </div>
@@ -1271,11 +1292,11 @@ function renderPeopleList() {
 
   let html = "";
   if (friends.length > 0) {
-    html += `<div class="section-label">Friends · ${friends.length}</div>`;
+    html += `<div class="section-label">Friends</div>`;
     html += friends.map(renderPersonRow).join("");
   }
   if (others.length > 0) {
-    html += `<div class="section-label">${friends.length > 0 ? "Discover" : "People"} · ${others.length}</div>`;
+    html += `<div class="section-label">Suggested for you</div>`;
     html += others.map(renderPersonRow).join("");
   }
 
@@ -1311,7 +1332,7 @@ function bindSidebarEmptyActions() {
 }
 
 /* --------------------------------------------------------------------------
-   Profile Customization Panel
+   Instagram Profile Customization Panel
    -------------------------------------------------------------------------- */
 let profileDraftInitializedForUid = null;
 
@@ -1323,7 +1344,7 @@ function renderProfileEditor() {
 
   if (profileDraftInitializedForUid !== state.user.uid) {
     state.profileDraft = {
-      avatarColor: state.myProfile.avatarColor || "#0f766e",
+      avatarColor: state.myProfile.avatarColor || "#0095f6",
       avatarEmoji: state.myProfile.avatarEmoji || "",
       photoData: state.myProfile.photoData || "",
     };
@@ -1333,93 +1354,94 @@ function renderProfileEditor() {
   const p = state.myProfile;
   const d = state.profileDraft;
   const blocked = getMyBlockedList();
+  const friendCount = getFriendUids().size;
+  const groupCount = state.conversations.filter((c) => c.type === "group").length;
   const isDark = document.documentElement.getAttribute("data-theme") === "dark";
 
   els.sidebarContent.innerHTML = `
     <div class="profile-panel">
-      <div class="profile-avatar-editor">
+      <div class="profile-hero">
         ${avatarHtml({
           photoData: d.photoData,
           emoji: d.avatarEmoji,
           color: d.avatarColor,
           name: p.displayName,
           size: "xl",
+          ring: true,
         })}
+        <div class="profile-hero-info">
+          <div class="profile-hero-name">${escapeHtml(p.displayName || "You")}</div>
+          <div class="profile-hero-handle">${p.username ? `@${escapeHtml(p.username)}` : ""}</div>
+          <div class="profile-stats">
+            <span><strong>${friendCount}</strong> friends</span>
+            <span><strong>${groupCount}</strong> groups</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="profile-avatar-controls">
         <div class="profile-avatar-actions">
-          <label class="btn btn-outline btn-sm file-btn">
-            <span>Upload photo</span>
+          <label class="btn btn-primary btn-sm file-btn">
+            <span>Change photo</span>
             <input type="file" id="profile-photo-input" accept="image/*" />
           </label>
           ${d.photoData ? `<button type="button" class="btn btn-subtle btn-sm" id="btn-remove-photo">Remove</button>` : ""}
         </div>
 
-        <div class="profile-picker-group">
-          <span class="field-hint">Avatar color</span>
-          <div class="mini-swatch-row">
-            ${AVATAR_COLORS.map(
-              (c) =>
-                `<button type="button" class="color-swatch${d.avatarColor === c ? " active" : ""}" style="background:${c}" data-prof-color="${c}" aria-label="Color ${c}"></button>`
-            ).join("")}
-          </div>
+        <div class="mini-swatch-row" aria-label="Avatar colors">
+          ${AVATAR_COLORS.map(
+            (c) => `<button type="button" class="color-swatch${d.avatarColor === c ? " active" : ""}" style="background:${c}" data-prof-color="${c}"></button>`
+          ).join("")}
         </div>
 
-        <div class="profile-picker-group">
-          <span class="field-hint">Avatar emoji</span>
-          <div class="mini-swatch-row">
-            ${PROFILE_EMOJIS.map(
-              (em) =>
-                `<button type="button" class="emoji-swatch${d.avatarEmoji === em ? " active" : ""}" data-prof-emoji="${escapeHtml(em)}" aria-label="${em ? `Emoji ${em}` : "Initials"}">${em || "Ab"}</button>`
-            ).join("")}
-          </div>
+        <div class="mini-swatch-row" aria-label="Avatar emojis">
+          ${PROFILE_EMOJIS.map(
+            (em) => `<button type="button" class="emoji-swatch${d.avatarEmoji === em ? " active" : ""}" data-prof-emoji="${escapeHtml(em)}">${em || "Ab"}</button>`
+          ).join("")}
         </div>
       </div>
 
       <form id="profile-form" class="profile-form">
         <div class="field">
-          <label for="prof-name">Display name</label>
+          <label for="prof-name">Name</label>
           <input id="prof-name" type="text" value="${escapeHtml(p.displayName || "")}" maxlength="40" required />
         </div>
         <div class="field">
           <label for="prof-username">Username</label>
-          <input id="prof-username" type="text" value="${escapeHtml(p.username || "")}" maxlength="24" placeholder="yourname" />
+          <input id="prof-username" type="text" value="${escapeHtml(p.username || "")}" maxlength="24" placeholder="username" />
         </div>
         <div class="field">
-          <label for="prof-status">Status</label>
-          <input id="prof-status" type="text" value="${escapeHtml(p.statusText || "")}" maxlength="40" placeholder="Available" />
-          <div class="row-actions" style="margin-top:4px">
-            ${STATUS_PRESETS.map(
-              (s) => `<button type="button" class="btn btn-subtle btn-sm" data-status-preset="${s}">${s}</button>`
-            ).join("")}
-          </div>
+          <label for="prof-status">Note / Status</label>
+          <input id="prof-status" type="text" value="${escapeHtml(p.statusText || "")}" maxlength="40" placeholder="Share a note..." />
         </div>
         <div class="field">
           <label for="prof-bio">Bio</label>
-          <textarea id="prof-bio" rows="2" maxlength="160" placeholder="Say something about yourself...">${escapeHtml(p.bio || "")}</textarea>
+          <textarea id="prof-bio" rows="2" maxlength="160" placeholder="Write a short bio...">${escapeHtml(p.bio || "")}</textarea>
         </div>
         <button type="submit" class="btn btn-primary btn-block" id="btn-save-profile">Save profile</button>
       </form>
 
       <div class="profile-section">
         <h3>Appearance</h3>
-        <button type="button" class="btn btn-outline btn-block" id="profile-theme-btn">
+        <button type="button" class="btn btn-subtle btn-block" id="profile-theme-btn">
           Switch to ${isDark ? "light" : "dark"} mode
         </button>
       </div>
 
       <div class="profile-section">
-        <h3>Blocked users · ${blocked.length}</h3>
+        <h3>Blocked accounts · ${blocked.length}</h3>
         ${
           blocked.length === 0
-            ? `<p class="field-hint" style="margin:0">You haven't blocked anyone.</p>`
+            ? `<p class="field-hint" style="margin:0">No blocked accounts.</p>`
             : blocked
                 .map(
                   (uid) => `
                 <div class="member-row">
-                  ${userAvatarHtml(uid, "sm", false)}
+                  ${userAvatarHtml(uid, "sm")}
                   <div class="member-row-info">
                     <div class="row-title">${escapeHtml(getRealName(uid))}</div>
                   </div>
-                  <button type="button" class="btn btn-outline btn-sm" data-unblock-uid="${escapeHtml(uid)}">Unblock</button>
+                  <button type="button" class="btn btn-subtle btn-sm" data-unblock-uid="${escapeHtml(uid)}">Unblock</button>
                 </div>`
                 )
                 .join("")
@@ -1427,22 +1449,21 @@ function renderProfileEditor() {
       </div>
 
       <div class="profile-section">
-        <button type="button" class="btn btn-danger-outline btn-block" id="btn-sign-out">Sign out</button>
+        <button type="button" class="btn btn-danger-outline btn-block" id="btn-sign-out">Log out</button>
       </div>
     </div>
   `;
 
-  // Photo upload (compressed to small JPEG dataURL so it fits cleanly in Firestore without Storage setup)
   const fileInput = $("profile-photo-input");
   if (fileInput) {
     fileInput.addEventListener("change", (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      compressImageToDataUrl(file, 160, 0.78)
+      compressImageToDataUrl(file, 180, 0.8)
         .then((dataUrl) => {
           state.profileDraft.photoData = dataUrl;
           renderProfileEditor();
-          showToast("Photo ready — click Save profile to apply.");
+          showToast("Photo selected — click Save profile.");
         })
         .catch(() => showToast("Could not process that image.", true));
     });
@@ -1471,13 +1492,6 @@ function renderProfileEditor() {
     });
   });
 
-  els.sidebarContent.querySelectorAll("[data-status-preset]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const inp = $("prof-status");
-      if (inp) inp.value = btn.dataset.statusPreset;
-    });
-  });
-
   $("profile-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const saveBtn = $("btn-save-profile");
@@ -1486,7 +1500,7 @@ function renderProfileEditor() {
     const statusText = $("prof-status").value.trim().slice(0, 40);
     const bio = $("prof-bio").value.trim().slice(0, 160);
     if (!displayName) {
-      showToast("Display name cannot be empty.", true);
+      showToast("Name cannot be empty.", true);
       return;
     }
     saveBtn.disabled = true;
@@ -1503,7 +1517,7 @@ function renderProfileEditor() {
         updatedAt: serverTimestamp(),
       });
       await updateProfile(auth.currentUser, { displayName }).catch(() => {});
-      showToast("Profile updated.");
+      showToast("Profile saved.");
     } catch (err) {
       showToast(mapFirestoreError(err), true);
     } finally {
@@ -1523,15 +1537,15 @@ function renderProfileEditor() {
 
   $("btn-sign-out").addEventListener("click", () => {
     openConfirmModal({
-      title: "Sign out",
-      message: "Sign out of Talkzy on this device?",
-      confirmLabel: "Sign out",
+      title: "Log out?",
+      message: "Log out of Talkzy on this device?",
+      confirmLabel: "Log out",
       onConfirm: handleSignOut,
     });
   });
 }
 
-function compressImageToDataUrl(file, size = 160, quality = 0.78) {
+function compressImageToDataUrl(file, size = 180, quality = 0.8) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = reject;
@@ -1556,16 +1570,50 @@ function compressImageToDataUrl(file, size = 160, quality = 0.78) {
 }
 
 /* --------------------------------------------------------------------------
+   Note Modal (Instagram DM status note)
+   -------------------------------------------------------------------------- */
+function openNoteModal() {
+  if (!state.user) return;
+  els.noteInput.value = state.myProfile?.statusText || "";
+  els.notePresets.innerHTML = NOTE_PRESETS.map(
+    (s) => `<button type="button" class="btn btn-subtle btn-sm" data-note-preset="${escapeHtml(s)}">${escapeHtml(s)}</button>`
+  ).join("");
+  els.notePresets.querySelectorAll("[data-note-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      els.noteInput.value = btn.dataset.notePreset;
+      els.noteInput.focus();
+    });
+  });
+  showModal(els.modalNote);
+  setTimeout(() => els.noteInput.focus(), 50);
+}
+
+async function saveNote(raw) {
+  if (!state.user) return;
+  const cleaned = String(raw || "").trim().slice(0, 40);
+  try {
+    await updateDoc(doc(db, "users", state.user.uid), {
+      statusText: cleaned,
+      updatedAt: serverTimestamp(),
+    });
+    closeAllModals();
+    showToast(cleaned ? "Note shared." : "Note cleared.");
+  } catch (err) {
+    showToast(mapFirestoreError(err), true);
+  }
+}
+
+/* --------------------------------------------------------------------------
    Friend Request Actions
    -------------------------------------------------------------------------- */
 async function sendFriendRequest(toUid) {
   if (!state.user || !toUid || toUid === state.user.uid) return;
   if (isBlockedByMe(toUid) || hasBlockedMe(toUid)) {
-    showToast("Cannot send friend request to this user.", true);
+    showToast("Cannot send request to this account.", true);
     return;
   }
   const rel = getRequestRelation(toUid);
-  if (rel.status === "friend" || rel.status === "outgoing" || rel.status === "incoming") return;
+  if (rel.status !== "none") return;
 
   try {
     await addDoc(collection(db, "friendRequests"), {
@@ -1589,7 +1637,7 @@ async function acceptFriendRequest(reqId, fromUid) {
       status: "accepted",
       updatedAt: serverTimestamp(),
     });
-    showToast(`You and ${getDisplayName(fromUid)} are now friends.`);
+    showToast(`You're now friends with ${getDisplayName(fromUid)}.`);
   } catch (err) {
     showToast(mapFirestoreError(err), true);
   }
@@ -1598,7 +1646,7 @@ async function acceptFriendRequest(reqId, fromUid) {
 async function declineFriendRequest(reqId) {
   try {
     await deleteDoc(doc(db, "friendRequests", reqId));
-    showToast("Friend request declined.");
+    showToast("Request deleted.");
   } catch (err) {
     showToast(mapFirestoreError(err), true);
   }
@@ -1607,18 +1655,18 @@ async function declineFriendRequest(reqId) {
 async function cancelFriendRequest(reqId) {
   try {
     await deleteDoc(doc(db, "friendRequests", reqId));
-    showToast("Friend request cancelled.");
+    showToast("Request cancelled.");
   } catch (err) {
     showToast(mapFirestoreError(err), true);
   }
 }
 
-async function removeFriend(otherUid) {
+function removeFriend(otherUid) {
   const rel = getRequestRelation(otherUid);
   if (!rel.request) return;
   openConfirmModal({
-    title: "Remove friend",
-    message: `Remove ${getDisplayName(otherUid)} from your friends list? Your chat history will stay.`,
+    title: "Remove friend?",
+    message: `Remove ${getDisplayName(otherUid)} from your friends list? Your messages will remain.`,
     confirmLabel: "Remove",
     onConfirm: async () => {
       try {
@@ -1633,14 +1681,14 @@ async function removeFriend(otherUid) {
 }
 
 /* --------------------------------------------------------------------------
-   Block / Unblock Actions
+   Block / Unblock
    -------------------------------------------------------------------------- */
 function confirmBlockUser(targetUid) {
   const name = getDisplayName(targetUid);
   openConfirmModal({
     title: `Block ${name}?`,
-    message: `${name} will no longer be able to send you messages or friend requests. You can unblock them anytime from Profile settings.`,
-    confirmLabel: "Block user",
+    message: `${name} won't be able to message you or send friend requests. You can unblock them anytime in Profile.`,
+    confirmLabel: "Block",
     onConfirm: () => blockUser(targetUid),
   });
 }
@@ -1653,12 +1701,9 @@ async function blockUser(targetUid) {
       updatedAt: serverTimestamp(),
     });
     const dmId = directConvId(state.user.uid, targetUid);
-    const dmRef = doc(db, "conversations", dmId);
-    const dmSnap = await getDoc(dmRef);
+    const dmSnap = await getDoc(doc(db, "conversations", dmId));
     if (dmSnap.exists()) {
-      await updateDoc(dmRef, {
-        blockedBy: arrayUnion(state.user.uid),
-      }).catch(() => {});
+      await updateDoc(doc(db, "conversations", dmId), { blockedBy: arrayUnion(state.user.uid) }).catch(() => {});
     }
     showToast(`${getDisplayName(targetUid)} blocked.`);
   } catch (err) {
@@ -1674,12 +1719,9 @@ async function unblockUser(targetUid) {
       updatedAt: serverTimestamp(),
     });
     const dmId = directConvId(state.user.uid, targetUid);
-    const dmRef = doc(db, "conversations", dmId);
-    const dmSnap = await getDoc(dmRef);
+    const dmSnap = await getDoc(doc(db, "conversations", dmId));
     if (dmSnap.exists()) {
-      await updateDoc(dmRef, {
-        blockedBy: arrayRemove(state.user.uid),
-      }).catch(() => {});
+      await updateDoc(doc(db, "conversations", dmId), { blockedBy: arrayRemove(state.user.uid) }).catch(() => {});
     }
     showToast(`${getDisplayName(targetUid)} unblocked.`);
   } catch (err) {
@@ -1694,16 +1736,12 @@ function openNicknameModal(targetUid) {
   state.nicknameTargetUid = targetUid;
   const real = getRealName(targetUid);
   const currentNick = getNickname(targetUid);
-  els.nicknameTargetAvatar.outerHTML = userAvatarHtml(targetUid, "md", false).replace(
-    'class="avatar',
-    'id="nickname-target-avatar" class="avatar'
-  );
-  // Refresh reference after outerHTML swap
+  els.nicknameTargetAvatar.outerHTML = userAvatarHtml(targetUid, "md", { idAttr: "nickname-target-avatar" });
   els.nicknameTargetAvatar = $("nickname-target-avatar");
   els.nicknameTargetName.textContent = real;
   els.nicknameTargetSub.textContent = currentNick
-    ? `Currently shown as "${currentNick}". Only visible to you.`
-    : "Only visible to you across chats and groups.";
+    ? `Shown as "${currentNick}". Only you can see this.`
+    : "Only you can see this nickname.";
   els.nicknameInput.value = currentNick;
   showModal(els.modalNickname);
   setTimeout(() => els.nicknameInput.focus(), 50);
@@ -1725,17 +1763,15 @@ async function saveNickname(targetUid, rawValue) {
 }
 
 /* --------------------------------------------------------------------------
-   Direct & Group Conversations
+   Conversations & Messages
    -------------------------------------------------------------------------- */
 async function startDirectChat(otherUid) {
   if (!state.user || !otherUid || otherUid === state.user.uid) return;
   const id = directConvId(state.user.uid, otherUid);
-  const existing = state.conversations.find((c) => c.id === id);
-  if (existing) {
+  if (state.conversations.some((c) => c.id === id)) {
     openConversation(id);
     return;
   }
-
   try {
     const ref = doc(db, "conversations", id);
     const snap = await getDoc(ref);
@@ -1749,10 +1785,7 @@ async function startDirectChat(otherUid) {
         lastMessageSender: "",
         lastMessageAt: serverTimestamp(),
         createdAt: serverTimestamp(),
-        unreadCounts: {
-          [state.user.uid]: 0,
-          [otherUid]: 0,
-        },
+        unreadCounts: { [state.user.uid]: 0, [otherUid]: 0 },
         blockedBy: [],
       });
     }
@@ -1767,7 +1800,6 @@ function openConversation(convId) {
   state.replyTo = null;
   hideReplyBar();
   hideEmojiPicker();
-
   els.chatEmpty.classList.add("hidden");
   els.chatActive.classList.remove("hidden");
   els.appShell.classList.add("mobile-chat-open");
@@ -1802,21 +1834,15 @@ function closeActiveChat() {
 function renderChatHeader() {
   const conv = getActiveConv();
   if (!conv) return;
-
   const isGroup = conv.type === "group";
-  els.chatHeaderAvatar.outerHTML = convAvatarHtml(conv, "md", !isGroup).replace(
-    'class="avatar-wrap"',
-    'id="chat-header-avatar" class="avatar-wrap"'
-  );
-  // If group, id wasn't on avatar-wrap, apply safely
-  if (isGroup) {
-    const newEl = els.chatHeaderProfile.firstElementChild;
-    newEl.id = "chat-header-avatar";
-  }
-  els.chatHeaderAvatar = $("chat-header-avatar");
 
-  const title = getConvTitle(conv);
-  els.chatHeaderTitle.textContent = title;
+  els.chatHeaderAvatar.outerHTML = convAvatarHtml(conv, "md", {
+    ring: !isGroup,
+    showPresence: !isGroup,
+    idAttr: "chat-header-avatar",
+  });
+  els.chatHeaderAvatar = $("chat-header-avatar");
+  els.chatHeaderTitle.textContent = getConvTitle(conv);
 
   if (isGroup) {
     const n = (conv.participants || []).length;
@@ -1832,14 +1858,11 @@ function renderChatHeader() {
     if (nick && other?.displayName) parts.push(other.displayName);
     if (blocked) parts.push("Blocked");
     else if (hasBlockedMe(otherUid)) parts.push("Unavailable");
-    else {
-      parts.push(formatLastSeen(other));
-      if (other?.statusText) parts.push(other.statusText);
-    }
+    else parts.push(formatActiveLabel(other));
     els.chatHeaderSubtitle.textContent = parts.join(" · ");
     els.btnChatNickname.classList.remove("hidden");
     els.btnChatBlock.classList.remove("hidden");
-    els.btnChatBlock.title = blocked ? "Unblock user" : "Block user";
+    els.btnChatBlock.title = blocked ? "Unblock" : "Block";
     els.btnChatBlock.classList.toggle("active", blocked);
   }
 }
@@ -1855,10 +1878,10 @@ function renderComposerState() {
       els.chatComposer.classList.add("hidden");
       els.blockedBanner.classList.remove("hidden");
       if (iBlocked) {
-        els.blockedBannerText.textContent = `You blocked ${getDisplayName(otherUid)}. Unblock to send messages.`;
+        els.blockedBannerText.textContent = `You blocked ${getDisplayName(otherUid)}.`;
         els.btnBannerUnblock.classList.remove("hidden");
       } else {
-        els.blockedBannerText.textContent = "You can't reply to this conversation right now.";
+        els.blockedBannerText.textContent = "You can't message this account right now.";
         els.btnBannerUnblock.classList.add("hidden");
       }
       return;
@@ -1866,25 +1889,41 @@ function renderComposerState() {
   }
   els.chatComposer.classList.remove("hidden");
   els.blockedBanner.classList.add("hidden");
+  syncComposerButtons();
+}
+
+function syncComposerButtons() {
+  const hasText = els.messageInput.value.trim().length > 0;
+  els.btnSend.classList.toggle("hidden", !hasText);
+  els.btnQuickHeart.classList.toggle("hidden", hasText);
 }
 
 function renderMessages() {
   const conv = getActiveConv();
   if (!conv) return;
-
-  if (state.messages.length === 0) {
-    els.messagesList.innerHTML = `
-      <div class="system-msg" style="margin:36px auto;">
-        ${conv.type === "group" ? "Say hello to the group! Send a message or an emoji to get started." : `No messages yet. Say hello to ${escapeHtml(getConvTitle(conv))}.`}
-      </div>
-    `;
-    return;
-  }
-
-  let html = "";
-  let lastDate = "";
   const isGroup = conv.type === "group";
 
+  let html = "";
+
+  // Instagram Direct Profile Intro Card at top of Direct Chat
+  if (!isGroup) {
+    const otherUid = getOtherUid(conv);
+    const other = state.usersMap.get(otherUid);
+    const nick = getNickname(otherUid);
+    html += `
+      <div class="dm-intro-card">
+        ${userAvatarHtml(otherUid, "xl", { ring: true })}
+        <h3 class="dm-intro-name">${escapeHtml(nick || getRealName(otherUid))}</h3>
+        <p class="dm-intro-sub">${escapeHtml([other?.username ? `@${other.username}` : "", "Talkzy"].filter(Boolean).join(" · "))}</p>
+        ${other?.bio ? `<p class="dm-intro-bio">${escapeHtml(other.bio)}</p>` : ""}
+        <button type="button" class="btn btn-subtle btn-sm" data-intro-info>View details</button>
+      </div>
+    `;
+  } else if (state.messages.length === 0) {
+    html += `<div class="system-msg" style="margin:36px auto;">Say hi to ${escapeHtml(conv.name || "the group")}!</div>`;
+  }
+
+  let lastDate = "";
   for (const msg of state.messages) {
     const dateStr = formatDateDivider(msg.createdAt);
     if (dateStr && dateStr !== lastDate) {
@@ -1898,15 +1937,11 @@ function renderMessages() {
     }
 
     const isOut = state.user && msg.senderId === state.user.uid;
-    const senderLabel = isOut ? "You" : getDisplayName(msg.senderId);
     const isDeleted = Boolean(msg.deleted);
     const emojiBig = !isDeleted && !msg.replyTo && isEmojiOnly(msg.text);
-
     const quoteHtml =
       msg.replyTo && !isDeleted
-        ? `<div class="msg-quote"><strong>${escapeHtml(
-            msg.replyTo.senderId === state.user.uid ? "You" : getDisplayName(msg.replyTo.senderId || "")
-          )}</strong> ${escapeHtml(msg.replyTo.text)}</div>`
+        ? `<div class="msg-quote">${escapeHtml(msg.replyTo.text)}</div>`
         : "";
 
     const reactionsMap = msg.reactions || {};
@@ -1915,7 +1950,7 @@ function renderMessages() {
       ? `<div class="msg-reactions">${reactionEntries
           .map(([emoji, arr]) => {
             const reacted = state.user && arr.includes(state.user.uid);
-            return `<button type="button" class="reaction-btn${reacted ? " reacted" : ""}" data-toggle-react="${escapeHtml(msg.id)}" data-emoji="${escapeHtml(emoji)}" aria-label="${escapeHtml(emoji)} ${arr.length}">${escapeHtml(emoji)} <span>${arr.length}</span></button>`;
+            return `<button type="button" class="reaction-btn${reacted ? " reacted" : ""}" data-toggle-react="${escapeHtml(msg.id)}" data-emoji="${escapeHtml(emoji)}">${escapeHtml(emoji)}${arr.length > 1 ? ` <span>${arr.length}</span>` : ""}</button>`;
           })
           .join("")}</div>`
       : "";
@@ -1924,31 +1959,40 @@ function renderMessages() {
       ? ""
       : `
         <div class="msg-tools">
-          <button type="button" class="msg-tool-btn" data-open-react="${escapeHtml(msg.id)}" title="React" aria-label="Add reaction">😊</button>
+          <button type="button" class="msg-tool-btn" data-open-react="${escapeHtml(msg.id)}" title="React" aria-label="React">😊</button>
           <button type="button" class="msg-tool-btn" data-reply-msg="${escapeHtml(msg.id)}" title="Reply" aria-label="Reply">↩</button>
-          ${isOut ? `<button type="button" class="msg-tool-btn" data-delete-msg="${escapeHtml(msg.id)}" title="Delete" aria-label="Delete message">×</button>` : ""}
+          ${isOut ? `<button type="button" class="msg-tool-btn" data-delete-msg="${escapeHtml(msg.id)}" title="Unsend" aria-label="Unsend message">×</button>` : ""}
         </div>
       `;
 
     html += `
       <div class="msg-row ${isOut ? "out" : "in"}">
-        ${!isOut && isGroup ? userAvatarHtml(msg.senderId, "xs", false) : ""}
+        ${!isOut ? userAvatarHtml(msg.senderId, "xs") : ""}
         <div class="msg-col">
-          ${!isOut && isGroup ? `<span class="msg-sender">${escapeHtml(senderLabel)}</span>` : ""}
+          ${!isOut && isGroup ? `<span class="msg-sender">${escapeHtml(getDisplayName(msg.senderId))}</span>` : ""}
           <div class="msg-bubble-wrap">
-            <div class="msg-bubble${emojiBig ? " emoji-only" : ""}${isDeleted ? " deleted" : ""}">${quoteHtml}${
-      isDeleted ? "Message deleted" : escapeHtml(msg.text)
+            <div class="msg-bubble${emojiBig ? " emoji-only" : ""}${isDeleted ? " deleted" : ""}" data-dbl-react="${escapeHtml(msg.id)}" title="Double-click to heart">${quoteHtml}${
+      isDeleted ? "Message unsent" : escapeHtml(msg.text)
     }</div>
             ${toolsHtml}
           </div>
           ${reactionsHtml}
-          <span class="msg-meta">${escapeHtml(formatTime(msg.createdAt) || "Sending...")}</span>
         </div>
       </div>
     `;
   }
 
   els.messagesList.innerHTML = html;
+
+  const introBtn = els.messagesList.querySelector("[data-intro-info]");
+  if (introBtn) introBtn.addEventListener("click", openDrawer);
+
+  // Double-click / double-tap bubble to Heart react (signature Instagram DM interaction!)
+  els.messagesList.querySelectorAll("[data-dbl-react]").forEach((bubble) => {
+    bubble.addEventListener("dblclick", () => {
+      toggleReaction(bubble.dataset.dblReact, "❤️");
+    });
+  });
 
   els.messagesList.querySelectorAll("[data-open-react]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
@@ -1971,20 +2015,19 @@ function renderMessages() {
   els.messagesList.querySelectorAll("[data-delete-msg]").forEach((btn) => {
     btn.addEventListener("click", () => {
       openConfirmModal({
-        title: "Delete message",
-        message: "Delete this message for everyone in the conversation?",
-        confirmLabel: "Delete",
+        title: "Unsend message?",
+        message: "This message will be removed for everyone in the chat.",
+        confirmLabel: "Unsend",
         onConfirm: () => deleteMessage(btn.dataset.deleteMsg),
       });
     });
   });
 }
 
-async function sendMessage(e) {
-  e.preventDefault();
+async function sendTextMessage(rawText) {
   const conv = getActiveConv();
   if (!conv || !state.user) return;
-  const text = els.messageInput.value.trim();
+  const text = String(rawText || "").trim();
   if (!text) return;
 
   if (conv.type === "direct") {
@@ -1994,10 +2037,6 @@ async function sendMessage(e) {
       return;
     }
   }
-
-  els.messageInput.value = "";
-  autoGrowTextarea();
-  hideEmojiPicker();
 
   const replyPayload = state.replyTo
     ? {
@@ -2027,9 +2066,7 @@ async function sendMessage(e) {
       lastMessageAt: serverTimestamp(),
     };
     for (const pUid of conv.participants || []) {
-      if (pUid !== state.user.uid) {
-        convUpdate[`unreadCounts.${pUid}`] = increment(1);
-      }
+      if (pUid !== state.user.uid) convUpdate[`unreadCounts.${pUid}`] = increment(1);
     }
     await updateDoc(doc(db, "conversations", conv.id), convUpdate);
     requestAnimationFrame(() => {
@@ -2038,6 +2075,17 @@ async function sendMessage(e) {
   } catch (err) {
     showToast(mapFirestoreError(err), true);
   }
+}
+
+async function handleComposerSubmit(e) {
+  e.preventDefault();
+  const text = els.messageInput.value.trim();
+  if (!text) return;
+  els.messageInput.value = "";
+  autoGrowTextarea();
+  syncComposerButtons();
+  hideEmojiPicker();
+  await sendTextMessage(text);
 }
 
 async function deleteMessage(msgId) {
@@ -2072,9 +2120,8 @@ function hideReplyBar() {
    Reactions Popover
    -------------------------------------------------------------------------- */
 function openReactionPopover(msgId, anchorEl) {
-  state.reactionMsgId = msgId;
   els.reactionPopover.innerHTML = QUICK_REACTIONS.map(
-    (em) => `<button type="button" class="reaction-choice" data-pick-react="${em}" aria-label="React with ${em}">${em}</button>`
+    (em) => `<button type="button" class="reaction-choice" data-pick-react="${em}">${em}</button>`
   ).join("");
   els.reactionPopover.classList.remove("hidden");
 
@@ -2096,7 +2143,6 @@ function openReactionPopover(msgId, anchorEl) {
 }
 
 function closeReactionPopover() {
-  state.reactionMsgId = null;
   els.reactionPopover.classList.add("hidden");
 }
 
@@ -2104,7 +2150,7 @@ async function toggleReaction(msgId, emoji) {
   const conv = getActiveConv();
   if (!conv || !state.user) return;
   const msg = state.messages.find((m) => m.id === msgId);
-  if (!msg) return;
+  if (!msg || msg.deleted) return;
   const existing = Array.isArray(msg.reactions?.[emoji]) ? msg.reactions[emoji] : [];
   const hasReacted = existing.includes(state.user.uid);
   try {
@@ -2122,7 +2168,7 @@ async function toggleReaction(msgId, emoji) {
 function renderEmojiPicker() {
   els.emojiCategories.innerHTML = EMOJI_DATA.map(
     (cat) =>
-      `<button type="button" class="emoji-cat-btn${cat.id === state.activeEmojiCat && !state.emojiSearch ? " active" : ""}" data-emoji-cat="${cat.id}" title="${cat.label}" aria-label="${cat.label}">${cat.icon}</button>`
+      `<button type="button" class="emoji-cat-btn${cat.id === state.activeEmojiCat && !state.emojiSearch ? " active" : ""}" data-emoji-cat="${cat.id}" title="${cat.label}">${cat.icon}</button>`
   ).join("");
 
   els.emojiCategories.querySelectorAll("[data-emoji-cat]").forEach((btn) => {
@@ -2135,13 +2181,9 @@ function renderEmojiPicker() {
   });
 
   const q = state.emojiSearch.trim().toLowerCase();
-  let items;
-  if (q) {
-    items = EMOJI_DATA.flatMap((c) => c.items).filter(([, kw]) => kw.toLowerCase().includes(q));
-  } else {
-    const cat = EMOJI_DATA.find((c) => c.id === state.activeEmojiCat) || EMOJI_DATA[0];
-    items = cat.items;
-  }
+  const items = q
+    ? EMOJI_DATA.flatMap((c) => c.items).filter(([, kw]) => kw.toLowerCase().includes(q))
+    : (EMOJI_DATA.find((c) => c.id === state.activeEmojiCat) || EMOJI_DATA[0]).items;
 
   if (items.length === 0) {
     els.emojiGrid.innerHTML = `<div style="grid-column:1/-1;padding:24px;text-align:center;color:var(--ink-muted);font-size:13px;">No emojis found</div>`;
@@ -2149,10 +2191,7 @@ function renderEmojiPicker() {
   }
 
   els.emojiGrid.innerHTML = items
-    .map(
-      ([em, kw]) =>
-        `<button type="button" class="emoji-cell" data-insert-emoji="${escapeHtml(em)}" title="${escapeHtml(kw)}">${em}</button>`
-    )
+    .map(([em, kw]) => `<button type="button" class="emoji-cell" data-insert-emoji="${escapeHtml(em)}" title="${escapeHtml(kw)}">${em}</button>`)
     .join("");
 
   els.emojiGrid.querySelectorAll("[data-insert-emoji]").forEach((btn) => {
@@ -2169,11 +2208,11 @@ function insertEmoji(emoji) {
   const pos = start + emoji.length;
   input.setSelectionRange(pos, pos);
   autoGrowTextarea();
+  syncComposerButtons();
 }
 
 function toggleEmojiPicker() {
-  const isHidden = els.emojiPicker.classList.contains("hidden");
-  if (isHidden) {
+  if (els.emojiPicker.classList.contains("hidden")) {
     renderEmojiPicker();
     els.emojiPicker.classList.remove("hidden");
     els.btnEmoji.setAttribute("aria-expanded", "true");
@@ -2192,11 +2231,11 @@ function hideEmojiPicker() {
 function autoGrowTextarea() {
   const el = els.messageInput;
   el.style.height = "auto";
-  el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
 }
 
 /* --------------------------------------------------------------------------
-   Right Info Drawer (Direct & Group Management)
+   Right Details Drawer
    -------------------------------------------------------------------------- */
 function toggleDrawer() {
   if (state.drawerOpen) closeDrawer();
@@ -2208,9 +2247,7 @@ function openDrawer() {
   state.drawerOpen = true;
   els.infoDrawer.classList.remove("hidden");
   els.btnChatInfo.classList.add("active");
-  if (window.innerWidth <= 1120) {
-    els.drawerBackdrop.classList.remove("hidden");
-  }
+  if (window.innerWidth <= 1120) els.drawerBackdrop.classList.remove("hidden");
   renderDrawer();
 }
 
@@ -2236,13 +2273,13 @@ function renderDrawer() {
       (c) => c.type === "group" && (c.participants || []).includes(otherUid)
     );
 
-    els.drawerTitle.textContent = "Contact info";
+    els.drawerTitle.textContent = "Details";
     els.infoDrawerBody.innerHTML = `
       <div class="drawer-hero">
-        ${userAvatarHtml(otherUid, "xl", !blocked)}
+        ${userAvatarHtml(otherUid, "xl", { ring: !blocked, showPresence: !blocked })}
         <h4 class="drawer-name">${escapeHtml(nick || real)}</h4>
         <p class="drawer-sub">${escapeHtml(
-          [nick ? real : "", other?.username ? `@${other.username}` : "", blocked ? "Blocked" : formatLastSeen(other)]
+          [nick ? real : "", other?.username ? `@${other.username}` : "", blocked ? "Blocked" : formatActiveLabel(other)]
             .filter(Boolean)
             .join(" · ")
         )}</p>
@@ -2250,7 +2287,7 @@ function renderDrawer() {
       </div>
 
       <div class="drawer-section">
-        <h4>Personal nickname</h4>
+        <h4>Nickname</h4>
         <form id="drawer-nick-form" style="display:flex;gap:8px;">
           <input id="drawer-nick-input" type="text" value="${escapeHtml(nick)}" placeholder="Give a nickname..." maxlength="32" style="min-height:36px;font-size:13.5px;" />
           <button type="submit" class="btn btn-primary btn-sm">Save</button>
@@ -2259,35 +2296,32 @@ function renderDrawer() {
       </div>
 
       ${
-        mutualGroups.length > 0
-          ? `
-        <div class="drawer-section">
-          <h4>Groups in common · ${mutualGroups.length}</h4>
-          ${mutualGroups
-            .map(
-              (g) => `
-              <button type="button" class="list-row" style="padding:6px 4px" data-open-conv="${escapeHtml(g.id)}">
-                ${convAvatarHtml(g, "sm", false)}
-                <span class="row-title">${escapeHtml(g.name || "Group")}</span>
-              </button>`
-            )
-            .join("")}
-        </div>`
+        mutualGroups.length
+          ? `<div class="drawer-section">
+              <h4>Groups in common</h4>
+              ${mutualGroups
+                .map(
+                  (g) => `<button type="button" class="list-row" style="padding:6px 4px" data-open-conv="${escapeHtml(g.id)}">
+                    ${convAvatarHtml(g, "sm")}
+                    <span class="row-title">${escapeHtml(g.name || "Group")}</span>
+                  </button>`
+                )
+                .join("")}
+            </div>`
           : ""
       }
 
       <div class="drawer-section">
-        <h4>Actions</h4>
         <div class="drawer-actions">
           ${
             rel.status === "friend"
-              ? `<button type="button" class="btn btn-outline btn-block" id="drawer-remove-friend">Remove friend</button>`
+              ? `<button type="button" class="btn btn-subtle btn-block" id="drawer-remove-friend">Remove friend</button>`
               : rel.status === "none" && !blocked
-                ? `<button type="button" class="btn btn-outline btn-block" id="drawer-add-friend">Add friend</button>`
+                ? `<button type="button" class="btn btn-primary btn-block" id="drawer-add-friend">Add friend</button>`
                 : ""
           }
-          <button type="button" class="btn ${blocked ? "btn-outline" : "btn-danger-outline"} btn-block" id="drawer-toggle-block">
-            ${blocked ? "Unblock user" : "Block user"}
+          <button type="button" class="btn ${blocked ? "btn-subtle" : "btn-danger-outline"} btn-block" id="drawer-toggle-block">
+            ${blocked ? "Unblock" : "Block"}
           </button>
         </div>
       </div>
@@ -2311,33 +2345,33 @@ function renderDrawer() {
     return;
   }
 
-  // Group Drawer
+  // Group Details
   const isAdmin = Array.isArray(conv.admins) && conv.admins.includes(state.user.uid);
   const isCreator = conv.createdBy === state.user.uid;
   const members = conv.participants || [];
 
-  els.drawerTitle.textContent = "Group info";
+  els.drawerTitle.textContent = "Group details";
   els.infoDrawerBody.innerHTML = `
     <div class="drawer-hero">
-      ${convAvatarHtml(conv, "xl", false)}
+      ${convAvatarHtml(conv, "xl")}
       <h4 class="drawer-name">${escapeHtml(conv.name || "Group")}</h4>
       <p class="drawer-sub">${members.length} member${members.length === 1 ? "" : "s"}</p>
       ${conv.description ? `<p class="drawer-bio">${escapeHtml(conv.description)}</p>` : ""}
     </div>
 
     <div class="drawer-section">
-      <h4>Edit group</h4>
+      <h4>Change group name</h4>
       <form id="drawer-group-edit" style="display:flex;flex-direction:column;gap:8px;">
-        <input id="edit-group-name" type="text" value="${escapeHtml(conv.name || "")}" maxlength="50" placeholder="Group name" required style="min-height:36px;font-size:13.5px;" />
+        <input id="edit-group-name" type="text" value="${escapeHtml(conv.name || "")}" maxlength="50" required style="min-height:36px;font-size:13.5px;" />
         <input id="edit-group-desc" type="text" value="${escapeHtml(conv.description || "")}" maxlength="140" placeholder="Description" style="min-height:36px;font-size:13.5px;" />
-        <button type="submit" class="btn btn-outline btn-sm">Update group</button>
+        <button type="submit" class="btn btn-subtle btn-sm">Update</button>
       </form>
     </div>
 
     <div class="drawer-section">
       <div class="label-row">
-        <h4>Members · ${members.length}</h4>
-        <button type="button" class="link-btn" id="drawer-add-member">Add member</button>
+        <h4>Members</h4>
+        <button type="button" class="link-btn" id="drawer-add-member">Add people</button>
       </div>
       ${members
         .map((mUid) => {
@@ -2345,13 +2379,13 @@ function renderDrawer() {
           const memberIsAdmin = (conv.admins || []).includes(mUid);
           return `
             <div class="member-row">
-              ${userAvatarHtml(mUid, "sm", false)}
+              ${userAvatarHtml(mUid, "sm")}
               <div class="member-row-info">
                 <div class="row-title">${escapeHtml(isMe ? "You" : getDisplayName(mUid))}</div>
                 <div class="row-meta">${memberIsAdmin ? "Admin" : "Member"}${!isMe && getNickname(mUid) ? ` · ${escapeHtml(getRealName(mUid))}` : ""}</div>
               </div>
-              ${!isMe ? `<button type="button" class="icon-btn icon-btn-sm" data-nick-uid="${escapeHtml(mUid)}" title="Set nickname" aria-label="Set nickname">✎</button>` : ""}
-              ${!isMe && isAdmin ? `<button type="button" class="icon-btn icon-btn-sm icon-btn-danger" data-kick-uid="${escapeHtml(mUid)}" title="Remove member" aria-label="Remove member">×</button>` : ""}
+              ${!isMe ? `<button type="button" class="icon-btn icon-btn-sm" data-nick-uid="${escapeHtml(mUid)}" title="Set nickname">✎</button>` : ""}
+              ${!isMe && isAdmin ? `<button type="button" class="icon-btn icon-btn-sm icon-btn-danger" data-kick-uid="${escapeHtml(mUid)}" title="Remove">×</button>` : ""}
             </div>
           `;
         })
@@ -2360,7 +2394,7 @@ function renderDrawer() {
 
     <div class="drawer-section">
       <div class="drawer-actions">
-        <button type="button" class="btn btn-outline btn-block" id="drawer-leave-group">Leave group</button>
+        <button type="button" class="btn btn-subtle btn-block" id="drawer-leave-group">Leave chat</button>
         ${isCreator ? `<button type="button" class="btn btn-danger-outline btn-block" id="drawer-delete-group">Delete group</button>` : ""}
       </div>
     </div>
@@ -2372,10 +2406,7 @@ function renderDrawer() {
     const newDesc = $("edit-group-desc").value.trim().slice(0, 140);
     if (!newName) return;
     try {
-      await updateDoc(doc(db, "conversations", conv.id), {
-        name: newName,
-        description: newDesc,
-      });
+      await updateDoc(doc(db, "conversations", conv.id), { name: newName, description: newDesc });
       showToast("Group updated.");
     } catch (err) {
       showToast(mapFirestoreError(err), true);
@@ -2383,16 +2414,14 @@ function renderDrawer() {
   });
 
   $("drawer-add-member").addEventListener("click", openAddMemberModal);
-
   els.infoDrawerBody.querySelectorAll("[data-nick-uid]").forEach((btn) => {
     btn.addEventListener("click", () => openNicknameModal(btn.dataset.nickUid));
   });
-
   els.infoDrawerBody.querySelectorAll("[data-kick-uid]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const uid = btn.dataset.kickUid;
       openConfirmModal({
-        title: "Remove member",
+        title: "Remove member?",
         message: `Remove ${getDisplayName(uid)} from ${conv.name}?`,
         confirmLabel: "Remove",
         onConfirm: async () => {
@@ -2401,7 +2430,7 @@ function renderDrawer() {
               participants: arrayRemove(uid),
               admins: arrayRemove(uid),
             });
-            await addSystemMessage(conv.id, `${getRealName(uid)} was removed from the group.`);
+            await addSystemMessage(conv.id, `${getRealName(uid)} was removed.`);
             showToast("Member removed.");
           } catch (err) {
             showToast(mapFirestoreError(err), true);
@@ -2413,9 +2442,9 @@ function renderDrawer() {
 
   $("drawer-leave-group").addEventListener("click", () => {
     openConfirmModal({
-      title: "Leave group",
-      message: `Leave "${conv.name}"? You won't receive new messages from this group.`,
-      confirmLabel: "Leave group",
+      title: "Leave chat?",
+      message: `Leave "${conv.name}"?`,
+      confirmLabel: "Leave",
       onConfirm: async () => {
         try {
           await addSystemMessage(conv.id, `${state.myProfile?.displayName || "Someone"} left the group.`);
@@ -2436,9 +2465,9 @@ function renderDrawer() {
   if (delBtn) {
     delBtn.addEventListener("click", () => {
       openConfirmModal({
-        title: "Delete group",
-        message: `Permanently delete "${conv.name}" for all members?`,
-        confirmLabel: "Delete group",
+        title: "Delete group?",
+        message: `Permanently delete "${conv.name}" for everyone?`,
+        confirmLabel: "Delete",
         onConfirm: async () => {
           try {
             await deleteDoc(doc(db, "conversations", conv.id));
@@ -2463,7 +2492,7 @@ async function addSystemMessage(convId, text) {
 }
 
 /* --------------------------------------------------------------------------
-   Create Group & Add Member Modals
+   Group Modals
    -------------------------------------------------------------------------- */
 function openCreateGroupModal() {
   state.groupEmoji = "💬";
@@ -2481,14 +2510,11 @@ function openCreateGroupModal() {
 function renderGroupModalPickers() {
   els.groupPreviewAvatar.style.background = state.groupColor;
   els.groupPreviewAvatar.innerHTML = `<span class="avatar-emoji">${state.groupEmoji}</span>`;
-
   els.groupEmojiChoices.innerHTML = GROUP_EMOJIS.map(
-    (em) =>
-      `<button type="button" class="emoji-swatch${state.groupEmoji === em ? " active" : ""}" data-grp-emoji="${em}">${em}</button>`
+    (em) => `<button type="button" class="emoji-swatch${state.groupEmoji === em ? " active" : ""}" data-grp-emoji="${em}">${em}</button>`
   ).join("");
   els.groupColorChoices.innerHTML = AVATAR_COLORS.map(
-    (c) =>
-      `<button type="button" class="color-swatch${state.groupColor === c ? " active" : ""}" style="background:${c}" data-grp-color="${c}"></button>`
+    (c) => `<button type="button" class="color-swatch${state.groupColor === c ? " active" : ""}" style="background:${c}" data-grp-color="${c}"></button>`
   ).join("");
 
   els.groupEmojiChoices.querySelectorAll("[data-grp-emoji]").forEach((btn) => {
@@ -2518,34 +2544,26 @@ function renderGroupMemberChecklist() {
         (u.username || "").toLowerCase().includes(q)
       );
     })
-    .sort((a, b) => {
-      const af = friendUids.has(a.uid) ? 0 : 1;
-      const bf = friendUids.has(b.uid) ? 0 : 1;
-      return af - bf || getDisplayName(a.uid).localeCompare(getDisplayName(b.uid));
-    });
+    .sort((a, b) => (friendUids.has(a.uid) ? 0 : 1) - (friendUids.has(b.uid) ? 0 : 1));
 
   els.groupSelectedCount.textContent = `${state.groupSelectedUids.size} selected`;
-
   if (candidates.length === 0) {
-    els.groupMemberList.innerHTML = `<div style="padding:16px;text-align:center;color:var(--ink-muted);font-size:13px;">No matching people found. You can still create the group and add members later.</div>`;
+    els.groupMemberList.innerHTML = `<div style="padding:16px;text-align:center;color:var(--ink-muted);font-size:13px;">No people found yet. You can add members later.</div>`;
     return;
   }
 
   els.groupMemberList.innerHTML = candidates
-    .map((u) => {
-      const checked = state.groupSelectedUids.has(u.uid);
-      const isFriend = friendUids.has(u.uid);
-      return `
-        <label class="check-item">
-          <input type="checkbox" value="${escapeHtml(u.uid)}" ${checked ? "checked" : ""} />
-          ${userAvatarHtml(u.uid, "sm", false)}
-          <span class="row-main">
-            <span class="row-title" style="display:block">${escapeHtml(getDisplayName(u.uid))}</span>
-            <span class="row-meta">${isFriend ? "Friend" : "Member"}${u.username ? ` · @${escapeHtml(u.username)}` : ""}</span>
-          </span>
-        </label>
-      `;
-    })
+    .map(
+      (u) => `
+      <label class="check-item">
+        <input type="checkbox" value="${escapeHtml(u.uid)}" ${state.groupSelectedUids.has(u.uid) ? "checked" : ""} />
+        ${userAvatarHtml(u.uid, "sm")}
+        <span class="row-main">
+          <span class="row-title" style="display:block">${escapeHtml(getDisplayName(u.uid))}</span>
+          <span class="row-meta">${friendUids.has(u.uid) ? "Friend" : "Talkzy"}${u.username ? ` · @${escapeHtml(u.username)}` : ""}</span>
+        </span>
+      </label>`
+    )
     .join("");
 
   els.groupMemberList.querySelectorAll("input[type='checkbox']").forEach((cb) => {
@@ -2561,10 +2579,7 @@ async function handleCreateGroup(e) {
   e.preventDefault();
   const name = els.groupNameInput.value.trim().slice(0, 50);
   const description = els.groupDescInput.value.trim().slice(0, 140);
-  if (!name) {
-    showToast("Please enter a group name.", true);
-    return;
-  }
+  if (!name) return;
 
   const participants = Array.from(new Set([state.user.uid, ...state.groupSelectedUids]));
   const unreadCounts = {};
@@ -2598,13 +2613,12 @@ async function handleCreateGroup(e) {
     showToast(mapFirestoreError(err), true);
   } finally {
     submitBtn.disabled = false;
-    submitBtn.textContent = "Create group";
+    submitBtn.textContent = "Create chat";
   }
 }
 
 function openAddMemberModal() {
-  const conv = getActiveConv();
-  if (!conv || conv.type !== "group") return;
+  if (!getActiveConv()) return;
   state.addMemberSelectedUids.clear();
   els.addMemberSearch.value = "";
   renderAddMemberChecklist();
@@ -2618,10 +2632,7 @@ function renderAddMemberChecklist() {
   const current = new Set(conv.participants || []);
   const candidates = Array.from(state.usersMap.values())
     .filter((u) => u.uid && !current.has(u.uid) && !isBlockedByMe(u.uid))
-    .filter((u) => {
-      if (!q) return true;
-      return getDisplayName(u.uid).toLowerCase().includes(q) || (u.username || "").toLowerCase().includes(q);
-    });
+    .filter((u) => !q || getDisplayName(u.uid).toLowerCase().includes(q) || (u.username || "").toLowerCase().includes(q));
 
   if (candidates.length === 0) {
     els.addMemberList.innerHTML = `<div style="padding:16px;text-align:center;color:var(--ink-muted);font-size:13px;">Everyone available is already in this group.</div>`;
@@ -2633,13 +2644,12 @@ function renderAddMemberChecklist() {
       (u) => `
       <label class="check-item">
         <input type="checkbox" value="${escapeHtml(u.uid)}" ${state.addMemberSelectedUids.has(u.uid) ? "checked" : ""} />
-        ${userAvatarHtml(u.uid, "sm", false)}
+        ${userAvatarHtml(u.uid, "sm")}
         <span class="row-main">
           <span class="row-title" style="display:block">${escapeHtml(getDisplayName(u.uid))}</span>
-          <span class="row-meta">${escapeHtml(u.username ? `@${u.username}` : u.email || "")}</span>
+          <span class="row-meta">${escapeHtml(u.username ? `@${u.username}` : "")}</span>
         </span>
-      </label>
-    `
+      </label>`
     )
     .join("");
 
@@ -2659,9 +2669,7 @@ async function confirmAddMembers() {
   }
   const toAdd = Array.from(state.addMemberSelectedUids);
   try {
-    await updateDoc(doc(db, "conversations", conv.id), {
-      participants: arrayUnion(...toAdd),
-    });
+    await updateDoc(doc(db, "conversations", conv.id), { participants: arrayUnion(...toAdd) });
     const names = toAdd.map((id) => getRealName(id)).join(", ");
     await addSystemMessage(conv.id, `${state.myProfile?.displayName || "Someone"} added ${names}.`);
     closeAllModals();
@@ -2675,7 +2683,7 @@ async function confirmAddMembers() {
    Modal Manager
    -------------------------------------------------------------------------- */
 function showModal(modalEl) {
-  [els.modalGroup, els.modalAddMember, els.modalNickname, els.modalConfirm].forEach((m) =>
+  [els.modalGroup, els.modalAddMember, els.modalNickname, els.modalNote, els.modalConfirm].forEach((m) =>
     m.classList.add("hidden")
   );
   els.modalBackdrop.classList.remove("hidden");
@@ -2684,7 +2692,7 @@ function showModal(modalEl) {
 
 function closeAllModals() {
   els.modalBackdrop.classList.add("hidden");
-  [els.modalGroup, els.modalAddMember, els.modalNickname, els.modalConfirm].forEach((m) =>
+  [els.modalGroup, els.modalAddMember, els.modalNickname, els.modalNote, els.modalConfirm].forEach((m) =>
     m.classList.add("hidden")
   );
   state.confirmCallback = null;
@@ -2701,8 +2709,8 @@ function openConfirmModal({ title, message, confirmLabel = "Confirm", onConfirm 
 /* --------------------------------------------------------------------------
    Event Wiring
    -------------------------------------------------------------------------- */
-document.querySelectorAll("[data-auth-mode]").forEach((btn) => {
-  btn.addEventListener("click", () => setAuthMode(btn.dataset.authMode));
+els.authSwitchBtn.addEventListener("click", () => {
+  setAuthMode(state.authMode === "login" ? "signup" : "login");
 });
 els.authForm.addEventListener("submit", handleAuthSubmit);
 els.btnGoogleSignin.addEventListener("click", handleGoogleSignIn);
@@ -2713,10 +2721,11 @@ els.themeToggle.addEventListener("click", () => {
   if (state.activeTab === "profile") renderProfileEditor();
 });
 
+els.railBrandBtn.addEventListener("click", () => setActiveTab("chats"));
+els.railNewGroup.addEventListener("click", openCreateGroupModal);
 document.querySelectorAll(".nav-item").forEach((btn) => {
   btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
 });
-els.railAvatarBtn.addEventListener("click", () => setActiveTab("profile"));
 
 els.sidebarSearch.addEventListener("input", () => {
   state.searchQuery = els.sidebarSearch.value;
@@ -2733,6 +2742,7 @@ document.querySelectorAll("[data-chat-filter]").forEach((btn) => {
   });
 });
 
+els.inboxRequestsLink.addEventListener("click", () => setActiveTab("requests"));
 els.btnNewGroupTop.addEventListener("click", openCreateGroupModal);
 els.emptyNewGroup.addEventListener("click", openCreateGroupModal);
 els.emptyFindPeople.addEventListener("click", () => setActiveTab("people"));
@@ -2748,33 +2758,34 @@ els.btnCloseDrawer.addEventListener("click", closeDrawer);
 els.drawerBackdrop.addEventListener("click", closeDrawer);
 
 els.btnChatNickname.addEventListener("click", () => {
-  const conv = getActiveConv();
-  const otherUid = getOtherUid(conv);
+  const otherUid = getOtherUid(getActiveConv());
   if (otherUid) openNicknameModal(otherUid);
 });
 
 els.btnChatBlock.addEventListener("click", () => {
-  const conv = getActiveConv();
-  const otherUid = getOtherUid(conv);
+  const otherUid = getOtherUid(getActiveConv());
   if (!otherUid) return;
   if (isBlockedByMe(otherUid)) unblockUser(otherUid);
   else confirmBlockUser(otherUid);
 });
 
 els.btnBannerUnblock.addEventListener("click", () => {
-  const conv = getActiveConv();
-  const otherUid = getOtherUid(conv);
+  const otherUid = getOtherUid(getActiveConv());
   if (otherUid) unblockUser(otherUid);
 });
 
-els.chatComposer.addEventListener("submit", sendMessage);
-els.messageInput.addEventListener("input", autoGrowTextarea);
+els.chatComposer.addEventListener("submit", handleComposerSubmit);
+els.messageInput.addEventListener("input", () => {
+  autoGrowTextarea();
+  syncComposerButtons();
+});
 els.messageInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
-    sendMessage(e);
+    handleComposerSubmit(e);
   }
 });
+els.btnQuickHeart.addEventListener("click", () => sendTextMessage("❤️"));
 
 els.btnCancelReply.addEventListener("click", () => {
   state.replyTo = null;
@@ -2800,9 +2811,13 @@ els.nicknameForm.addEventListener("submit", (e) => {
   e.preventDefault();
   saveNickname(state.nicknameTargetUid, els.nicknameInput.value);
 });
-els.btnClearNickname.addEventListener("click", () => {
-  saveNickname(state.nicknameTargetUid, "");
+els.btnClearNickname.addEventListener("click", () => saveNickname(state.nicknameTargetUid, ""));
+
+els.noteForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  saveNote(els.noteInput.value);
 });
+els.btnClearNote.addEventListener("click", () => saveNote(""));
 
 els.btnConfirmAction.addEventListener("click", async () => {
   const cb = state.confirmCallback;
@@ -2831,7 +2846,6 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// Update online/offline presence gracefully
 window.addEventListener("beforeunload", () => {
   if (state.user) {
     updateDoc(doc(db, "users", state.user.uid), {
@@ -2873,6 +2887,8 @@ onAuthStateChanged(auth, async (user) => {
   try {
     state.myProfile = await ensureUserProfile(user);
     renderRailAvatar();
+    renderSidebarHeaderTitle();
+    renderNotesTray();
   } catch (err) {
     setFirestoreError(err);
   }
