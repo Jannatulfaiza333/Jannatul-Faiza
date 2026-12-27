@@ -1,4 +1,4 @@
-# Kotha — Real-Time Chat App (HTML, CSS, JS + Firebase)
+# Talkzy — Real-Time Chat App (HTML, CSS, JS + Firebase)
 
 Pure **HTML, CSS, and JavaScript** conversational web app powered by Firebase Auth & Cloud Firestore. Ready to deploy directly on **GitHub Pages** with no build step.
 

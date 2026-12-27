@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Kotha — Real-Time Conversational Web App (Pure Vanilla ES Module JS)
+   Talkzy — Real-Time Conversational Web App (Pure Vanilla ES Module JS)
    Powered by Firebase Auth & Cloud Firestore (CDN v11.4.0)
    Ready for GitHub Pages with zero build step.
    ========================================================================== */
@@ -611,7 +611,7 @@ function getConvTitle(conv) {
    -------------------------------------------------------------------------- */
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem("kotha-theme", theme);
+  localStorage.setItem("talkzy-theme", theme);
 }
 
 function toggleTheme() {
@@ -620,7 +620,7 @@ function toggleTheme() {
 }
 
 const savedTheme =
-  localStorage.getItem("kotha-theme") ||
+  localStorage.getItem("talkzy-theme") ||
   (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 applyTheme(savedTheme);
 
@@ -711,7 +711,7 @@ async function handleAuthSubmit(e) {
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(cred.user, { displayName }).catch(() => {});
       await ensureUserProfile(cred.user, { displayName, username });
-      showToast("Welcome to Kotha!");
+      showToast("Welcome to Talkzy!");
     } else {
       await signInWithEmailAndPassword(auth, email, password);
     }
@@ -975,7 +975,7 @@ function setActiveTab(tab) {
     groups: "Groups",
     profile: "Profile",
   };
-  els.sidebarTitle.textContent = titles[tab] || "Kotha";
+  els.sidebarTitle.textContent = titles[tab] || "Talkzy";
 
   const showSearch = tab !== "profile" && tab !== "requests";
   els.sidebarSearchWrap.classList.toggle("hidden", !showSearch);
@@ -1524,7 +1524,7 @@ function renderProfileEditor() {
   $("btn-sign-out").addEventListener("click", () => {
     openConfirmModal({
       title: "Sign out",
-      message: "Sign out of Kotha on this device?",
+      message: "Sign out of Talkzy on this device?",
       confirmLabel: "Sign out",
       onConfirm: handleSignOut,
     });
