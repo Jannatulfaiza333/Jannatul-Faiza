@@ -1,0 +1,6 @@
+{
+  "name": "Kotha",
+  "description": "Responsive real-time conversational web app built with pure HTML, CSS, JavaScript, and Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

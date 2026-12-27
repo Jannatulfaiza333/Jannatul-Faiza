@@ -1,11 +1,20 @@
-<div align="center">
+# Kotha — Real-Time Chat App (HTML, CSS, JS + Firebase)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Pure **HTML, CSS, and JavaScript** conversational web app powered by Firebase Auth & Cloud Firestore. Ready to deploy directly on **GitHub Pages** with no build step.
 
-  <h1>Built with AI Studio</h2>
+## Files needed for GitHub Pages
+- `index.html`
+- `style.css`
+- `app.js`
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Firebase Console Setup (`faiza-adcae`)
+1. **Authentication** → **Sign-in method**: enable **Email/Password** and **Google**.
+2. **Authentication** → **Settings** → **Authorized domains**: add your GitHub Pages domain (e.g. `yourusername.github.io`).
+3. **Firestore Database**: create a database (Start in production mode or test mode).
+4. **Firestore Database** → **Rules**: paste the rules from `firestore.rules` and click **Publish**.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## Hosting Live on GitHub Pages
+1. Upload `index.html`, `style.css`, and `app.js` to your GitHub repository.
+2. Go to **Settings** → **Pages**.
+3. Under **Build and deployment**, select **Deploy from a branch** → `main` → `/ (root)` → **Save**.
+4. Your site will be live at `https://yourusername.github.io/repository-name/`.
